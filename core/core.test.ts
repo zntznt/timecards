@@ -694,6 +694,7 @@ await test("restore: a run the file saved earlier never shortens the time kept h
   await paused.dev.restore(paused.file);
   assert.equal((await paused.dev.view()).state, "ready", "it is over");
   assert.equal(await paused.dev.totalMs(paused.card.id), 64_000, "paused here with more");
+  assert.ok((await paused.dev.listSessions())[0].endedAt, "and closed, as history expects");
 
   const rang = await start({ defaultMode: "down", defaultTargetMs: 25_000 });
   rang.tick(500_000);

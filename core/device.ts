@@ -453,6 +453,7 @@ export class Device {
   /** Bring back a backup file. A run that was going when it was made returns paused at that
    *  moment: nobody can say what happened since, and saved time can't be corrected. */
   async restore(backup: TimecardsExport): Promise<{ cards: number; timers: number; sessions: number }> {
+    await this.settle();
     const at = backup.exportedAt ?? this.now();
     const timers = (backup.timers ?? []).map(t => t.liveSession ? { ...t, liveSession: T.pause(t.liveSession, at) } : t);
     return this.importAll({ ...backup, timers });
@@ -489,18 +490,26 @@ export class Device {
   }
 
   /** Put right what a change cut off half-way can leave: a run both in history and still on
-   *  its timer, which would count twice, or a machine still set to a deleted timer. History is
-   *  written first, so nothing is missing. True if there was anything to do. Safe to repeat. */
+   *  its timer, which would count twice, or a machine still set to a deleted timer. What ran
+   *  on after it was saved becomes a run of its own, so nothing is lost. True if there was
+   *  anything to do. Safe to repeat. */
   async settle(): Promise<boolean> {
     const now = this.now(), saved = new Map((await this.store.listSessions()).map(s => [s.id, s]));
-    const twice = (await this.liveRuns()).filter(run => saved.has(run.id));
-    // worked on since: keep the longer time, unless it still runs and may just be forgotten
-    for (const run of twice)
-      if (T.runState(run, now) !== "running" && T.elapsed(run, now) > T.elapsed(saved.get(run.id)!, now)) await this.store.putSession(T.stop(run, now));
-    if (twice.length) await this.settleRuns(new Set(saved.keys()));
-    const slot = await this.store.getSlot(), gone = !!slot.activeTimerId && !await this.store.getTimer(slot.activeTimerId);
-    if (gone) await this.store.setSlot({ ...slot, activeTimerId: null });   // getSlot() finds the card's next one
-    return twice.length > 0 || gone;
+    let changed = false;
+    for (const card of await this.store.listCards()) for (const timer of await this.store.listTimers(card.id)) {
+      const run = timer.liveSession, done = run && saved.get(run.id);
+      if (!run || !done) continue;
+      const ms = T.elapsed(done, now);
+      const since = T.elapsed(run, now) > ms ? { ...run, id: this.newId(), startedAt: run.startedAt + ms, targetMs: run.targetMs && run.targetMs - ms } : null;
+      await this.store.putTimer({ ...timer, liveSession: since });
+      changed = true;
+    }
+    const slot = await this.store.getSlot();
+    if (slot.activeTimerId && !await this.store.getTimer(slot.activeTimerId)) {
+      await this.store.setSlot({ ...slot, activeTimerId: null });   // getSlot() finds the card's next one
+      changed = true;
+    }
+    return changed;
   }
 
   // ── internals ──────────────────────────────────────────────────

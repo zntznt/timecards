@@ -31,7 +31,7 @@ for (const type of ["pointerdown", "pointerup", "keydown"]) document.addEventLis
 try {
   await renderAll();
   // closing the page in the middle of a change can leave it half done
-  if (await inTurn(() => dev.settle())) await renderAll();
+  if (await inTurn(() => dev.settle()).catch(() => false)) await renderAll();
 }
 catch (e) { console.error("timecards: storage unavailable", e); showStorageFailure(); }
 

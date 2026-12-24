@@ -463,13 +463,14 @@ export class Device {
    *  overwritten, except that a run in progress here is kept: the file still has its
    *  own copy, this one exists nowhere else. Returns counts of what was written. */
   async importAll(data                 )                                                               {
+    // the longest read, so the likeliest to fail: do it before anything is written
+    const ended = new Set([...await this.store.listSessions(), ...data.sessions ?? []].map(s => s.id));
     for (const c of data.cards ?? []) {
       // upsert: create if absent, else update.
       if (await this.store.getCard(c.id)) await this.store.updateCard(c);
       else await this.store.createCard(c);
     }
     for (const s of data.sessions ?? []) await this.store.putSession(s);
-    const ended = new Set((await this.store.listSessions()).map(s => s.id));
     for (const t of data.timers ?? []) {
       const own = (await this.store.getTimer(t.id))?.liveSession;
       const keep = own && !ended.has(own.id) && !T.wentFurther(t.liveSession, own, this.now());

@@ -147,7 +147,8 @@ await test("a history longer than one response comes back whole", async () => {
   const client = new FakeClient(), store = new SupabaseStore(client);
   client.tables.sessions.rows = Array.from({ length: 2000 }, (_, i) => (store as any).sessionRow(session(i)));
   counts = false;
-  assert.equal((await store.listSessions()).length, 2000, "even if the total is missing");
+  for (maxRows of [1000, 400]) assert.equal((await store.listSessions()).length, 2000, `even if the total is missing, limit ${maxRows}`);
+  maxRows = 1000;
   counts = true;
 });
 
@@ -175,6 +176,23 @@ await test("a page that fails is an error, and no backup is made from the rest",
     await assert.rejects(() => new Device(store).exportAll(), /supabase: offline/, `backup, page ${bad}`);
   }
   onPage = () => {};
+});
+
+await test("a restore that can't read the whole history changes nothing", async () => {
+  for (const bad of [1, 2, 3]) {
+    const { client, store } = history(2500), dev = new Device(store);
+    const gone = await dev.createCard("Gone");
+    await dev.tap(gone.id);
+    const backup = JSON.parse(JSON.stringify(await dev.exportAll()));
+    await dev.deleteCard(gone.id);
+    const all = () => JSON.stringify(Object.values(client.tables).map(t => t.rows)), before = all();
+    page = 0; onPage = n => n === bad ? "offline" : undefined;
+    await assert.rejects(() => dev.restore(backup), /supabase: offline/, `page ${bad}`);
+    assert.equal(all() === before, true, `page ${bad} left something behind`);
+    onPage = () => {};
+    await dev.restore(backup);
+    assert.equal((await dev.view()).state, "paused", "and it works the next time");
+  }
 });
 
 await test("another device changing the history between pages can't hide or repeat a session", async () => {

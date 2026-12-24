@@ -227,7 +227,7 @@ async function renderDetailed() {
     const head = el("div", "bd-card-head");
     const bar = document.createElement("u"); const fill = document.createElement("i");
     fill.style.width = `${pct}%`; bar.appendChild(fill);
-    head.append(el("span", "", c.name), bar, el("b", "", `${pct}% ・ wk ${shortDur(wkByCard.get(c.id) ?? 0)}`));
+    head.append(el("span", "", c.name), bar, el("b", "", `${pct}% ・ wk ${shortDur(wkByCard.get(c.cardId) ?? 0)}`));
     p4.appendChild(head);
   }
   pages.push(p4);
@@ -269,8 +269,7 @@ async function renderStats() {
   const d = new Date(now);
   $("s-stamp").textContent = `${isoDate(now)}  ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
-  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
-  const today = sessions.filter(sn => sn.startedAt >= dayStart.getTime())
+  const today = sessions.filter(sn => Stats.countsToday(sn, now))
     .sort((a, b) => a.startedAt - b.startedAt);
   const cardName = new Map(cards.map(c => [c.id, c.name]));
   const timerName = new Map(timers.map(t => [t.id, t.name]));
@@ -285,12 +284,14 @@ async function renderStats() {
   }
   // a live run is on the tape too, marked — the receipt must agree with the LCD
   const v = await dev.view();
-  const live = v.card && v.timer && (v.state === "running" || v.state === "paused" || v.state === "finished")
-    ? v.elapsedMs : 0;
-  if (live) {
+  const run = v.timer?.liveSession;
+  // one that started before midnight will be saved under that day, so it isn't in today's total
+  const live = run && Stats.countsToday(run, now) ? v.elapsedMs : 0;
+  if (run && v.elapsedMs) {
+    const state = v.state === "finished" ? "time's up" : v.state;
     const li = el("li", "recent-item r-live");
-    li.append(el("span", "", `▸ ${v.card!.name} / ${v.timer!.name} (running)`),
-              el("span", "r-ms", fmtDuration(live)));
+    li.append(el("span", "", `▸ ${v.card!.name} / ${v.timer!.name} (${state}${live ? "" : `, counts for ${isoDate(run.startedAt)}`})`),
+              el("span", "r-ms", fmtDuration(v.elapsedMs)));
     items.appendChild(li);
   }
   if (!today.length && !live) items.appendChild(el("li", "stats-empty", "no sessions yet today"));

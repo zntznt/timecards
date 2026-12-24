@@ -126,4 +126,15 @@ test("streaks count through a DST change", () => {
   }
 });
 
+test("countsToday follows byDay: the day a run started, across midnight and clock changes", () => {
+  const at = (h: number, m: number, day = 5) => new Date(2026, 0, day, h, m).getTime();
+  const run = (startedAt: number): Session => ({ id: "r", cardId: "hobby", timerId: "t1", mode: "up", targetMs: null, startedAt, endedAt: null, pausedMs: 0, pausedAt: null });
+  assert.ok(S.countsToday(run(at(0, 0)), at(23, 59)) && S.countsToday(run(at(23, 59)), at(23, 59)));
+  assert.ok(!S.countsToday(run(at(23, 40)), at(0, 30, 6)), "started last night");
+  for (const now of [at(0, 30, 6), at(12, 0), ...DST_EDGES]) for (const back of [0, 1, 6, 20, 26, 50]) {
+    const s = run(now - back * 3_600_000), days = S.byDay([{ ...s, endedAt: s.startedAt + 1000 }], now, 14);
+    assert.equal(S.countsToday(s, now), days[13].ms > 0, `${back} h before`);
+  }
+});
+
 console.log(`\n${passed} stats checks passed.`);

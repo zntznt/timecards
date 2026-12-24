@@ -27,6 +27,7 @@ export async function openHeld(cardId        , opts                             
   const card = await dev.getCard(cardId);
   if (!card || elHeld.open) return;
   heldId = cardId;
+  opening++;                     // a form still being saved belongs to an earlier look
   elSheet.style.setProperty("--cat", card.color || DEFAULT_COLOR);
   elFront.replaceChildren(art(card));
   await renderBack(card);
@@ -279,6 +280,6 @@ elForm.onsubmit = async (e) => {
     if (start) flyTap(id, "click");
     return;
   }
-  await refresh();
-  if (stillHere()) closeForm();
+  try { await refresh(); }
+  finally { if (stillHere()) closeForm(); }   // it is saved, even if repainting failed
 };

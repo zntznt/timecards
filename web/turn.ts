@@ -11,3 +11,13 @@ export function inTurn<T>(fn: () => Promise<T>): Promise<T> {
   queue = result;
   return result;
 }
+
+/** A press on the machine is about the timer on screen, `seen`. If another one is in by the
+ *  time it gets its turn, it does nothing: Save must not save a run nobody was looking at.
+ *  Checked every time, as the screen can also be behind for a moment, or in a second tab. */
+export function pressInTurn<V extends { timer: { id: string } | null }>(seen: string | undefined, view: () => Promise<V>, act: () => Promise<V>): Promise<V> {
+  return inTurn(async () => {
+    const now = await view();
+    return now.timer?.id === seen ? act() : now;
+  });
+}

@@ -1,7 +1,7 @@
 // The machine: screen, reader pad, big button, timer keys, lock, clear, and the tick.
 // It renders whatever SlotView the core returns; it never decides anything about time.
 
-import { dev, inTurn, isLocked, live, renderAll, todayBanked } from "./state.ts";
+import { dev, inTurn, isLocked, live, onScreen, renderAll, todayBanked } from "./state.ts";
 import { $, el, button, replay } from "./ui.ts";
 import { playAlarm, resumeAudio, sndBank, sndClick, sndDenied, sndDome, sndEject, sndLatch, sndTick } from "./sound.ts";
 import { art, emblemOf, DEFAULT_COLOR } from "./card-face.ts";
@@ -280,15 +280,15 @@ elBig.onclick = async () => {
   // ask for notification permission from a real press — never at load, and only once
   if (window.Notification?.permission === "default") Notification.requestPermission().catch(() => {});
   const wasFinished = live.view?.state === "finished";
-  await renderDevice(await inTurn(() => dev.press()));
+  await renderDevice(await onScreen(() => dev.press()));
   // a press only moves the screen, except that leaving `finished` banks the round,
   // which DOES change the card's total
   if (wasFinished) await renderAll(); else markLive();
 };
-elFinish.onclick = async () => { sndBank(); await inTurn(() => dev.finish()); alarmedFor = null; await renderAll(); };
+elFinish.onclick = async () => { sndBank(); await onScreen(() => dev.finish()); alarmedFor = null; await renderAll(); };
 elReset.onclick = async () => { sndClick(); await discardWithUndo(); alarmedFor = null; };
-elClear.onclick = async () => { sndEject(); await inTurn(() => dev.eject()); await renderAll(); };
-elLock.onclick = async () => { sndLatch(); await inTurn(() => dev.lock()); await renderDevice(); };
+elClear.onclick = async () => { sndEject(); await onScreen(() => dev.eject()); await renderAll(); };
+elLock.onclick = async () => { sndLatch(); await onScreen(() => dev.lock()); await renderDevice(); };
 
 // ── the lock demands attention: poking a frozen control jolts the latch, flashes the
 // pad's bar and buzzes "no". Disabled controls don't fire clicks, so catch the attempt

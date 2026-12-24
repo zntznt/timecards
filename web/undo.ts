@@ -7,7 +7,7 @@
 // Two rules hold for every restore. It never leaves a second timer running, and it never
 // invents time: whatever passed between the delete and the Undo does not count.
 
-import { dev, inTurn, renderAll } from "./state.ts";
+import { dev, inTurn, live, renderAll } from "./state.ts";
 import { el } from "./ui.ts";
 import { sndSheet } from "./sound.ts";
 import { fmtDuration } from "../core/format.ts";
@@ -127,9 +127,14 @@ export async function deleteTimerWithUndo(old: Timer, after: () => Promise<void>
 /** Throw the run away, and offer it back. A finished round is banked by reset() instead of
  *  thrown away, so there is nothing to undo. */
 export async function discardWithUndo() {
-  const at = Date.now();
-  const v = await inTurn(async () => { const before = await dev.view(); await dev.reset(); return before; });
+  const seen = live.view?.timer?.id;
+  const { v, at } = await inTurn(async () => {
+    const now = { v: await dev.view(), at: Date.now() };
+    if (now.v.timer?.id === seen) await dev.reset();
+    return now;
+  });
   await renderAll();
+  if (v.timer?.id !== seen) return;     // another timer came in while this waited
   const run = v.timer?.liveSession;
   if (!run || v.locked || v.state === "finished") return;
   offerUndo(`Discarded ${fmtDuration(v.elapsedMs)}`, async () => {

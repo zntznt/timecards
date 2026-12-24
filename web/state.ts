@@ -4,6 +4,7 @@ import { Device } from "../core/device.ts";
 import { IdbStore } from "./idb-store.ts";
 import { SupabaseStore } from "../core/supabase-store.ts";
 import { elapsed } from "../core/timer.ts";
+import { pressInTurn } from "./turn.ts";
 import type { Storage, SlotView, Session } from "../core/types.ts";
 
 export { inTurn } from "./turn.ts";
@@ -29,6 +30,9 @@ export const dev = new Device(await makeStore());
 
 /** The last SlotView rendered. Lets the tick and the lock guards avoid storage reads. */
 export const live: { view: SlotView | null; deckIsEmpty: boolean; taps: number } = { view: null, deckIsEmpty: true, taps: 0 };
+
+/** Every press on the machine goes through here: it is for the timer on screen. */
+export const onScreen = (act: () => Promise<SlotView>) => pressInTurn(live.view?.timer?.id, () => dev.view(), act);
 
 export const isLocked = () => !!live.view?.locked;
 /** The lock protects the loaded card's setup; other cards stay editable. */

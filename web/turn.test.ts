@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { Device } from "../core/device.ts";
 import { SqliteStore } from "../core/sqlite-store.ts";
-import { inTurn } from "./turn.ts";
+import { inTurn, pressInTurn } from "./turn.ts";
 
 let passed = 0;
 async function test(name: string, fn: () => Promise<void>) { await fn(); passed++; console.log(`  ok  ${name}`); }
@@ -63,12 +63,33 @@ await test("a change that fails doesn't stop the ones behind it", async () => {
   assert.equal(await next, "ran");
 });
 
+await test("a press is for the timer it was pressed on, or for nothing", async () => {
+  for (const act of ["finish", "press", "eject", "lock"] as const) {
+    const { dev, card, close } = await running();
+    const other = await dev.createCard("Other");
+    const before = await dev.view(), press = () => pressInTurn(before.timer!.id, () => dev.view(), () => dev[act]());
+    const tap = inTurn(() => dev.tap(other.id)), pressed = press();
+    await tap;
+    assert.equal((await pressed).card?.id, other.id, "it answers with what is in now");
+    const v = await dev.view();
+    assert.deepEqual([v.card?.id, v.state, v.locked], [other.id, "running", false], `${act} left the new one alone`);
+    assert.equal((await dev.listSessions()).length, 0);
+    await dev.slot(card.id);
+    const same = inTurn(() => dev.renameCard(card.id, "Novel")), again = press();
+    await same;
+    await again;
+    const now = await dev.view();
+    assert.ok(act === "finish" ? now.state === "ready" : act === "press" ? now.state === "running" : act === "eject" ? !now.card : now.locked, `${act} works after a wait that changed nothing in the machine`);
+    close();
+  }
+});
+
 await test("every write in the web app waits its turn", async () => {
   const reads = new Set(["listCards", "getCard", "listTimers", "listSessions", "view", "statsData", "totalMs", "timerTotalMs"]);
   const dir = new URL(".", import.meta.url), loose: string[] = [];
   for (const f of readdirSync(dir).filter(f => f.endsWith(".ts") && !f.endsWith(".test.ts"))) {
     const src = readFileSync(new URL(f, dir), "utf8").replace(/^\s*(\/\/|\/?\*).*$/gm, "");
-    const turns = [...src.matchAll(/\binTurn\(/g)].map(m => {
+    const turns = [...src.matchAll(/\b(?:inTurn|onScreen)\(/g)].map(m => {
       let end = m.index! + m[0].length;
       for (let depth = 1; depth && end < src.length; end++) depth += src[end] === "(" ? 1 : src[end] === ")" ? -1 : 0;
       return [m.index!, end];

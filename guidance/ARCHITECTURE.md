@@ -120,5 +120,6 @@ Six rules keep it honest:
 - **One change at a time.** Anything that writes goes through `inTurn()` in `turn.ts`, or two
   changes at once could both start from the old state and one would vanish. `turn.test.ts`
   looks for writes that skip it. Read what a write depends on inside its turn: a wait can
-  outlast what was on screen. It covers one tab, not two.
+  outlast what was on screen. Presses on the machine go through `onScreen()`, which drops one
+  if another timer is in by the time it gets its turn. It covers one tab, not two.
 - **New ways to tap** (a phone's NFC, a USB reader) call `flyTap()` or `performTap()`.

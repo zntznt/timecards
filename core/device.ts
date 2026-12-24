@@ -450,6 +450,14 @@ export class Device {
     return { version: 1, exportedAt: this.now(), cards, timers, sessions, slot };
   }
 
+  /** Bring back a backup file. A run that was going when it was made returns paused at that
+   *  moment: nobody can say what happened since, and saved time can't be corrected. */
+  async restore(backup: TimecardsExport): Promise<{ cards: number; timers: number; sessions: number }> {
+    const at = backup.exportedAt ?? this.now();
+    const timers = (backup.timers ?? []).map(t => t.liveSession ? { ...t, liveSession: T.pause(t.liveSession, at) } : t);
+    return this.importAll({ ...backup, timers });
+  }
+
   /** Write an exported dataset into the current store. Merge (upsert) by id so it's
    *  safe to import into an existing store; existing rows with the same id are
    *  overwritten, except that a run in progress here is kept: the file still has its

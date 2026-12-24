@@ -614,6 +614,57 @@ await test("import: the same run comes back when it went on elsewhere, but never
   assert.equal((await other.dev.view()).elapsedMs, 30_000, "an older file can't take it back");
 });
 
+await test("restore: a run going in the file comes back paused as of the backup", async () => {
+  const from = harness(), to = harness();
+  const card = await from.dev.createCard("Writing");
+  await from.dev.tap(card.id); from.tick(10_000);
+  const backup = asFile(await from.dev.exportAll());
+  to.tick(21 * 86_400_000);                                // three weeks later, on another device
+  await to.dev.restore(backup);
+  let v = await to.dev.view();
+  assert.equal(v.state, "paused");
+  assert.equal(v.elapsedMs, 10_000);
+  await to.dev.tap(card.id); to.tick(5_000);               // one tap carries on
+  v = await to.dev.view();
+  assert.equal(v.state, "running");
+  assert.equal(v.elapsedMs, 15_000);
+});
+
+await test("restore: a run already paused, or rung out, by the backup is as it was", async () => {
+  const from = harness(), to = harness();
+  const a = await from.dev.createCard("A"), b = await from.dev.createCard("B", { defaultMode: "down", defaultTargetMs: 8_000 });
+  await from.dev.tap(a.id); from.tick(3_000); await from.dev.stop(); from.tick(4_000);
+  await from.dev.tap(b.id); from.tick(9_000);
+  const backup = asFile(await from.dev.exportAll());
+  to.tick(500_000);
+  await to.dev.restore(backup);
+  assert.equal((await to.dev.view()).state, "finished");
+  await to.dev.slot(a.id);
+  assert.equal((await to.dev.view()).elapsedMs, 3_000);
+});
+
+await test("restore: the run going here keeps going", async () => {
+  const { dev, tick } = harness();
+  const card = await dev.createCard("Writing");
+  await dev.tap(card.id); tick(10_000);
+  const backup = asFile(await dev.exportAll());
+  tick(5_000); await dev.restore(backup); tick(5_000);
+  const v = await dev.view();
+  assert.equal(v.state, "running");
+  assert.equal(v.elapsedMs, 20_000);
+});
+
+await test("restore: a device whose clock is behind still gets the right time", async () => {
+  const from = harness(), to = harness();
+  from.tick(60_000);
+  const card = await from.dev.createCard("Writing");
+  await from.dev.tap(card.id); from.tick(10_000);
+  await to.dev.restore(asFile(await from.dev.exportAll()));
+  assert.equal((await to.dev.view()).elapsedMs, 10_000);
+  await to.dev.tap(card.id); to.tick(5_000);
+  assert.equal((await to.dev.view()).elapsedMs, 15_000);
+});
+
 await test("import merges (upsert) into an existing store without dupes", async () => {
   const { dev } = harness();
   const card = await dev.createCard("A");

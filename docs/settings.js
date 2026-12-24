@@ -64,7 +64,7 @@ $                  ("sb-import").onchange = async (e) => {
   if (!file) return;
   try {
     const data = JSON.parse(await file.text());
-    const counts = await dev.importAll(data);
+    const counts = await dev.restore(data);
     $("sb-status").textContent = `IMPORTED ${counts.cards} CARDS ・ ${counts.timers} TIMERS ・ ${counts.sessions} SESSIONS.`;
     await renderAll();
   } catch (err) {

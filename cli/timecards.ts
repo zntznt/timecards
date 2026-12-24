@@ -429,7 +429,7 @@ try {
       const file = argv[0];
       if (!file) die(`usage: timecards import <file.json>`);
       const data = JSON.parse(readFileSync(file, "utf8"));
-      const counts = await dev.importAll(data);
+      const counts = await dev.restore(data);
       out(`imported ${counts.cards} cards, ${counts.timers} timers, ${counts.sessions} sessions`, counts);
       break;
     }

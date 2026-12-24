@@ -349,7 +349,7 @@ export class Device {
     const prev = timer.liveSession;
     await this.finalize(prev);                              // save the round
     const now = this.now();
-    const next = T.startSession(this.newId(), timer.cardId, timer.id, now, prev.mode, prev.targetMs);
+    const next = T.startSession(this.newId(), timer.cardId, timer.id, now, prev.mode, prev.fullMs ?? prev.targetMs);
     await this.store.putTimer({ ...timer, liveSession: next });
     return this.view();
   }
@@ -504,7 +504,8 @@ export class Device {
       const run = timer.liveSession, done = run && saved.get(run.id);
       if (!run || !done) continue;
       const ms = T.elapsed(done, now);
-      const since = T.elapsed(run, now) > ms ? { ...run, id: this.newId(), startedAt: run.startedAt + ms, targetMs: run.targetMs && run.targetMs - ms } : null;
+      const since = T.elapsed(run, now) > ms ? { ...run, id: this.newId(), startedAt: run.startedAt + ms,
+        ...(run.targetMs && { targetMs: run.targetMs - ms, fullMs: run.fullMs ?? run.targetMs }) } : null;
       await this.store.putTimer({ ...timer, liveSession: since });
       changed = true;
     }

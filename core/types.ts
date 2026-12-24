@@ -98,6 +98,8 @@ export interface Session {
   pausedMs: number;
   /** If currently paused, when the pause began (epoch ms); else null. */
   pausedAt: number | null;
+  /** On what is left of a countdown after settle() split it: the full length, for Repeat. */
+  fullMs?: number;
 }
 
 export type TimerMode = "up" | "down";

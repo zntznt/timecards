@@ -810,6 +810,24 @@ await test("settle: after a Save that was cut off, what ran on since is a run of
   }
 });
 
+await test("settle: Repeat on what is left of a countdown starts the full length again", async () => {
+  const { dev, store, tick } = harness();
+  const card = await dev.createCard("Writing", { defaultMode: "down", defaultTargetMs: 25_000 });
+  await dev.tap(card.id); tick(4_000);
+  for (let cut = 0; cut < 2; cut++) {                      // cut off twice in one round
+    const run = (await dev.view()).timer!.liveSession!;
+    await store.putSession(T.stop(run, run.startedAt + 4_000));
+    tick(5_000); await dev.settle();
+  }
+  assert.equal((await dev.view()).remainingMs, 11_000);
+  tick(60_000);
+  assert.equal((await dev.view()).state, "finished");
+  assert.equal((await dev.repeat()).remainingMs, 25_000);
+  assert.equal(await dev.totalMs(card.id), 25_000, "one round, however many pieces");
+  tick(60_000);
+  assert.equal((await dev.press()).remainingMs, 25_000, "and the round after that");
+});
+
 await test("restore: settles first, so a half-saved run loses nothing to an import", async () => {
   const { dev, store, tick } = harness();
   const card = await dev.createCard("Writing"), backup = asFile(await dev.exportAll());

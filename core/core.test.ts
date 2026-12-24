@@ -514,6 +514,50 @@ await test("export → import round-trips the whole dataset into a fresh store",
   assert.equal((await fresh.view()).card?.id, "hobby");  // slot preserved
 });
 
+/** What a backup file holds: a copy, cut off from the store it came from. */
+const asFile = <V>(v: V): V => JSON.parse(JSON.stringify(v));
+
+await test("import: a run saved since the backup stays saved, and does not come back live", async () => {
+  const { dev, tick } = harness();
+  const card = await dev.createCard("Writing");
+  await dev.tap(card.id); tick(10_000);
+  const backup = asFile(await dev.exportAll());            // made mid-run
+  tick(5_000); await dev.finish();
+  tick(60_000); await dev.importAll(backup);
+  assert.equal((await dev.view()).state, "ready");
+  tick(5_000); await dev.finish();
+  assert.equal(await dev.totalMs(card.id), 15_000, "saved time is untouched");
+  assert.equal((await dev.listSessions()).length, 1);
+});
+
+await test("import: a run already saved in the file ends the live copy here", async () => {
+  const { dev, tick } = harness();
+  const card = await dev.createCard("Writing");
+  await dev.tap(card.id); tick(10_000);
+  const run = (await dev.view()).timer!.liveSession!;
+  const saved = { ...run, endedAt: run.startedAt + 10_000 };
+  await dev.importAll({ version: 1, exportedAt: 0, cards: [], timers: [], sessions: [saved], slot: { cardId: card.id, activeTimerId: run.timerId } });
+  assert.equal((await dev.view()).state, "ready");
+  assert.equal(await dev.totalMs(card.id), 10_000);
+});
+
+await test("import: never leaves two timers running; the other one is held, not lost", async () => {
+  const { dev, tick } = harness();
+  const a = await dev.createCard("A");
+  await dev.tap(a.id); tick(10_000);
+  const backup = asFile(await dev.exportAll());            // knows nothing of B
+  const b = await dev.createCard("B");
+  await dev.tap(b.id); tick(20_000);
+  await dev.importAll(backup);
+  assert.equal((await dev.view()).card?.id, a.id);
+  assert.equal((await dev.view()).state, "running");
+  tick(60_000);
+  await dev.slot(b.id);
+  const v = await dev.view();
+  assert.equal(v.state, "paused");
+  assert.equal(v.elapsedMs, 20_000, "B kept exactly what it had");
+});
+
 await test("import merges (upsert) into an existing store without dupes", async () => {
   const { dev } = harness();
   const card = await dev.createCard("A");

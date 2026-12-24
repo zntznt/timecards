@@ -462,6 +462,7 @@ export class Device {
     for (const t of data.timers ?? []) await this.store.putTimer(t);
     for (const s of data.sessions ?? []) await this.store.putSession(s);
     if (data.slot) await this.store.setSlot(data.slot);
+    await this.settleRuns();
     return { cards: data.cards?.length ?? 0, timers: data.timers?.length ?? 0, sessions: data.sessions?.length ?? 0 };
   }
 
@@ -489,6 +490,22 @@ export class Device {
   private async finalize(session: Session): Promise<void> {
     const stopped = T.stop(session, this.now());
     await this.store.putSession(stopped);
+  }
+
+  /** After an import, hold the rules a file made earlier or elsewhere can't know about.
+   *  A run that reached history is over: brought back live, its time would count twice.
+   *  And only the active timer runs: any other is suspended, as a card swap would. */
+  private async settleRuns(): Promise<void> {
+    const ended = new Set((await this.store.listSessions()).map(s => s.id));
+    const { activeTimerId } = await this.store.getSlot();
+    for (const card of await this.store.listCards()) {
+      for (const timer of await this.store.listTimers(card.id)) {
+        const run = timer.liveSession;
+        if (!run) continue;
+        const liveSession = ended.has(run.id) ? null : timer.id === activeTimerId ? run : T.pause(run, this.now());
+        if (liveSession !== run) await this.store.putTimer({ ...timer, liveSession });
+      }
+    }
   }
 
   private async requireCard(id: string): Promise<Card> {

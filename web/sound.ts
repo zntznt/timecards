@@ -4,13 +4,19 @@ import type { AlarmStyle } from "../core/types.ts";
 
 // ── alarm (WebAudio) ────────────────────────────────────────────
 let audioCtx: AudioContext | null = null;
+let mute: OfflineAudioContext | null = null;
 /** The one place the context is created — and, every time, nudged out of
  *  `suspended`. This matters because the FIRST sound the app makes may be an alarm
  *  fired by the tick with no user gesture on the stack (reopen the page onto an
  *  already-running countdown and let it hit zero). A context born that way starts
  *  suspended, and since it is cached in a module-level `let`, every later click,
- *  latch, print and flip stayed silent for the rest of the session. */
-function ac(): AudioContext {
+ *  latch, print and flip stayed silent for the rest of the session.
+ *  Before the first gesture browsers refuse to play and complain about being asked, so
+ *  until then sounds go to a context nobody hears. A ringing alarm repeats, so it is heard
+ *  as soon as it can be. */
+function ac(): BaseAudioContext {
+  if (!audioCtx && navigator.userActivation && !navigator.userActivation.hasBeenActive)
+    return mute ??= new OfflineAudioContext(1, 1, 44100);
   if (!audioCtx) audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
   if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
   return audioCtx;
@@ -139,5 +145,8 @@ export function sndReader() {
 }
 /** Browsers only let audio resume from a real gesture; app.ts calls this from each one. */
 export function wakeAudio() { ac(); }
+/** Starting the browser's audio service can freeze the first touch for a tenth of a second.
+ *  Asking which devices exist starts it in the background: no prompt, no context, no sound. */
+export function prepareAudio() { navigator.mediaDevices?.enumerateDevices?.().catch(() => {}); }
 /** Coming back to the tab is not a gesture, so it may resume audio but never start it. */
 export function resumeAudio() { audioCtx?.resume().catch(() => {}); }

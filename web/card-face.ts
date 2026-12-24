@@ -2,6 +2,7 @@
 // card in flight, the held card and the flood across the screen.
 
 import { el, shortDur } from "./ui.ts";
+import { watchFoil } from "./foil.ts";
 import type { Card } from "../core/types.ts";
 
 // the curated foil structures; legacy stored values alias to the nearest one
@@ -36,6 +37,7 @@ export function art(c: Card, cls = ""): HTMLElement {
   g.style.transform = `translateY(${inkShiftY(glyph)}em)`;
   medal.append(g);
   a.append(el("i", "foil"), el("i", "tx"), medal);
+  watchFoil(a);
   return a;
 }
 

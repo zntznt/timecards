@@ -1,7 +1,7 @@
 // The tap. Every source — a dragged card, a click, the keyboard — comes through here, so
 // a tap always does the same thing and always looks the same.
 
-import { dev, live, renderAll } from "./state.js";
+import { dev, inTurn, live, renderAll } from "./state.js";
 import { $, replay, reducedMotion } from "./ui.js";
 import { sndReader } from "./sound.js";
 import { art } from "./card-face.js";
@@ -11,12 +11,8 @@ import { markLive } from "./hand.js";
 
                                                                       
 
-// Taps read, then write, the slot; two at once would both see the old state and one would
-// vanish. Queue them so each sees the result of the one before.
-let queue                   = Promise.resolve();
-
 export function performTap(cardId        , source           )                                {
-  const run = async ()                                => {
+  return inTurn(async () => {
     let v;
     const before = live.view?.card?.id ?? null;
     live.taps++;
@@ -31,10 +27,7 @@ export function performTap(cardId        , source           )                   
     contactEvent(v.card, before === cardId);
     await renderAll();         // a repeat banks a round, so the card's total may have moved
     return "tapped";
-  };
-  const result = queue.then(run, run);
-  queue = result;
-  return result;
+  });
 }
 
 const elFlood = $("flood");

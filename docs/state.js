@@ -54,3 +54,12 @@ export function refreshBanked(sessions           , now        ) {
 let paint                      = async () => {};
 export const setRenderAll = (fn                     ) => { paint = fn; };
 export const renderAll = () => paint();
+
+// Taps and undos read, then write, the slot; two at once would both see the old state and
+// one would vanish. Queue them so each sees the result of the one before.
+let queue                   = Promise.resolve();
+export function inTurn   (fn                  )             {
+  const result = queue.then(fn, fn);
+  queue = result;
+  return result;
+}

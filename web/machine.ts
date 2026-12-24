@@ -9,6 +9,7 @@ import { markLive } from "./hand.ts";
 import { openHeld } from "./held-card.ts";
 import { flyTap } from "./motion.ts";
 import { isPaperOut } from "./paper.ts";
+import { discardWithUndo, withdrawStale } from "./undo.ts";
 import { fmtDuration } from "../core/format.ts";
 import { bigButtonAction, elapsed } from "../core/timer.ts";
 import { MAX_TIMERS } from "../core/types.ts";
@@ -97,6 +98,7 @@ export async function renderDevice(pre?: SlotView): Promise<SlotView> {
   // paint the half-way state, or a stale one, for a frame. The tap paints its own result.
   if (!pre && taps !== live.taps && live.view) return live.view;
   live.view = v;            // set HERE, not at the end — there are early returns below
+  withdrawStale(v);
   liveUpSession = null;     // disarm the hundredths loop; the running branch re-arms it.
                             // Without this, clearing mid-stopwatch left the digits
                             // counting up forever on an empty machine.
@@ -283,7 +285,7 @@ elBig.onclick = async () => {
   if (wasFinished) await renderAll(); else markLive();
 };
 elFinish.onclick = async () => { sndBank(); alarmedFor = null; await dev.finish(); await renderAll(); };
-elReset.onclick = async () => { sndClick(); alarmedFor = null; await dev.reset(); await renderAll(); };
+elReset.onclick = async () => { sndClick(); alarmedFor = null; await discardWithUndo(); };
 elClear.onclick = async () => { sndEject(); await dev.eject(); await renderAll(); };
 elLock.onclick = async () => { sndLatch(); await dev.lock(); await renderDevice(); };
 
@@ -298,6 +300,11 @@ export function scoldLock() {
   replay(elLock, "scold"); replay(elPad, "denied");
   setTimeout(() => { elLock.classList.remove("scold"); elPad.classList.remove("denied"); }, 500);
   sndDenied();
+  // its own live region: the tick rewrites #lcd-say ten times a second. Emptied first, or
+  // a second refusal would be the same text and go unsaid.
+  const say = $("lock-say");
+  say.textContent = "";
+  setTimeout(() => { say.textContent = "Locked. Unlock the machine first"; }, 60);
 }
 elDevice.addEventListener("click", (e) => {
   if (!isLocked() || !(e.target as HTMLElement).closest(".tkey")) return;
@@ -309,15 +316,16 @@ elDevice.addEventListener("pointerdown", (e) => {
 }, true);
 
 document.addEventListener("keydown", (e) => {
+  const t = e.target as HTMLElement | null;
+  if (e.repeat && t === elBig && (e.key === "Enter" || e.code === "Space")) { e.preventDefault(); return; }   // held down is one press
   if (e.code !== "Space" || document.querySelector("dialog[open]")) return;
   // Space IS the big button — live even while locked. But it must not steal the key from
   // a focused control (Space is how you activate a button), and while a paper is out
   // Space belongs to the paper: scrolling it, or pressing its printed keys.
-  const t = e.target as HTMLElement | null;
   if (t && t !== elBig && t.closest("button, input, select, textarea, [contenteditable]")) return;
   if (isPaperOut()) return;
   e.preventDefault();
-  elBig.click();
+  if (!e.repeat) elBig.click();
 });
 
 // ── the tick: re-render 10×/sec so a running or finished readout advances ──

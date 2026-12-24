@@ -187,7 +187,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .tkey.add { background: none; box-shadow: inset 0 0 0 1.5px rgba(92,87,70,.45); color: var(--ink-soft); }
 .tkey.add .t-main { display: block; text-align: center; font-weight: 600; font-size: 15px; padding: 0; }
 .tkey.add:hover { background: rgba(255,255,255,.28); }
-.quick .t-nm { font-size: 20px; } .quick .t-cfg { font-size: 16px; } .quick .t-main { column-gap: 14px; padding-left: 18px; }
+.quick .t-nm { font-size: 20px; line-height: 1.35; } .quick .t-cfg { font-size: 16px; line-height: 1.35; } .quick .t-main { column-gap: 14px; padding-left: 18px; }
 .t-glyph { font-style: normal; font-size: 19px; grid-row: span 2; align-self: center; color: #d9cfae; }
 
 /* THE PAD: smoked glass over the reader coil */
@@ -342,7 +342,12 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .art .foil, .art .tx { position: absolute; inset: 0; display: block; pointer-events: none; }
 .art .tx { background: var(--tx); background-size: var(--tx-size); mix-blend-mode: soft-light; opacity: .95; }
 .art::after { content: ""; position: absolute; inset: 0; background: var(--tx); background-size: var(--tx-size); opacity: .3; pointer-events: none; }
-/* THE FOIL. --gx/--gy (0 to 1) are where the light falls; motion.ts drives them from the
+/* the drawn foil (foil.ts), which replaces all of the above once it has something to show */
+/* a little oversize, so the panel's own rounded clip makes the edge: a tilted canvas has a ragged one */
+.foil-gl { position: absolute; inset: -2px; width: calc(100% + 4px); height: calc(100% + 4px); display: none; pointer-events: none; }
+.art.lit .foil-gl { display: block; }
+.art.lit :is(.foil, .tx), .art.lit::before, .art.lit::after { display: none; }
+/* THE FOIL, as CSS draws it: what shows without a graphics chip. --gx/--gy (0 to 1) are where the light falls; motion.ts drives them from the
    card's tilt, and a resting card drifts there slowly when the pointer passes. */
 .foil { --gx: inherit; --gy: inherit; mix-blend-mode: screen; opacity: .72; transition: background-position 1.2s cubic-bezier(.2,.6,.3,1), filter .8s ease; }
 .flyer .ear { transition: none; }
@@ -411,6 +416,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .slot + .slot { margin-left: calc(var(--step) - var(--card-w)); }
 .card { --gx: .35; --gy: .3; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; border-radius: 15px; cursor: grab;
   touch-action: pan-x; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.hand.fits .card { touch-action: none; }
 .card .face { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--cat) 55%, #000), inset 0 2px 0 1px rgba(255,255,255,.4), -3px 6px 14px -2px rgba(40,34,18,.5); }
 .card, .ear { transition: transform .22s cubic-bezier(.2,1.5,.4,1); }
 .slot.loaded > * { transform: translateY(-16px); }
@@ -795,32 +801,21 @@ dialog[open] .index-card { animation: ic-up .5s cubic-bezier(.2,.85,.3,1); }
 .ic-btn.red:hover { background: rgba(201,79,61,.07); }
 
 
-/* UNDO: a torn slip that feeds up from the bottom edge after a destructive delete. */
-.undo-strip {
-  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
-  z-index: 60; display: flex; align-items: center; gap: 12px;
-  padding: 9px 14px; border-radius: 3px;
-  background: linear-gradient(180deg, #fbf7ea, #efe8d4);
-  border: 1px solid rgba(60,55,40,.35);
-  box-shadow: 0 6px 16px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.7);
-  font-family: "Saira Condensed", sans-serif; font-size: 11px;
-  letter-spacing: .1em; text-transform: uppercase; color: #3c3728;
-  animation: undo-in .22s cubic-bezier(.2,.8,.3,1);
-  max-width: calc(100vw - 24px);
-}
+/* UNDO: a torn slip that feeds up from the bottom edge after something is thrown away. */
+.undo-strip { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60;
+  display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 7px 8px 7px 18px; max-width: calc(100vw - 24px); width: max-content;
+  border-radius: 12px; background: linear-gradient(180deg, #fffaf0, #efe8d4); color: var(--ink);
+  box-shadow: 0 0 0 1px rgba(60,55,40,.35), 0 10px 24px rgba(0,0,0,.38); font-weight: 600; font-size: 17px;
+  animation: undo-in .22s cubic-bezier(.2,.8,.3,1); }
 .undo-strip[hidden] { display: none; }
 @keyframes undo-in { from { transform: translate(-50%, 14px); opacity: 0; } }
-.undo-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.undo-key {
-  font-family: "Saira Condensed", sans-serif; font-size: 11px; font-weight: 700;
-  letter-spacing: .12em; text-transform: uppercase; cursor: pointer;
-  padding: 5px 10px; border-radius: 3px; white-space: nowrap;
-  color: #fff3ee; background: linear-gradient(180deg, #b8351d, #8f2916);
-  border: 1px solid #7a2312; box-shadow: 0 1px 0 rgba(255,255,255,.25) inset;
-}
-.undo-key:active { box-shadow: inset 0 2px 3px rgba(0,0,0,.4); }
-.undo-key:focus-visible { outline: 2px solid var(--pr-amber); outline-offset: 2px; }
+.undo-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.undo-msg:last-child { padding-right: 10px; }
+.undo-key { flex: 0 0 auto; height: 46px; padding: 0 20px; border: 0; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 17px;
+  color: var(--cream); background: #3a382f; box-shadow: 0 2px 0 #14130f; }
+.undo-key:active { transform: translateY(2px); box-shadow: none; }
 
+.rehearsal { position: absolute; visibility: hidden; width: 300px; height: 200px; pointer-events: none; }
 
 /* Visually hidden, still spoken. Carries the LCD's state sentence (#lcd-say). */
 .sr-only {
@@ -848,6 +843,7 @@ dialog[open] .index-card { animation: ic-up .5s cubic-bezier(.2,.85,.3,1); }
   .works { grid-template-columns: minmax(0,1.62fr) minmax(0,1fr); gap: 10px 18px; margin-top: 14px; padding: 0 4px; }
   .reader { order: 1; } .run { order: 2; } .tkeys { order: 3; grid-column: 1 / -1; grid-template: repeat(2, 44px) / 1fr 1fr; gap: 6px; }
   .t-nm { font-size: 15px; } .t-edit { flex-basis: 32px; }
+  .quick .t-nm { font-size: 18px; } .quick .t-main { column-gap: 9px; padding-left: 12px; }
   .reader-foot { min-height: 24px; padding-top: 5px; } .maker { font-size: 11px; }
   .bigbtn { --b: clamp(84px, 12vh, 104px); } .bigword { margin-top: 13px; font-size: 16px; min-height: 16px; }
   .skeys { gap: 5px; } .skey { font-size: 14px; height: 36px; padding: 0; }

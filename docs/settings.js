@@ -3,6 +3,7 @@
 import { dev, renderAll } from "./state.js";
 import { $, isoDate } from "./ui.js";
 import { sndClick } from "./sound.js";
+import { canTilt, isTilting, startTilt, stopTilt } from "./tilt.js";
 
 export function fillSettings() {
   $                  ("sb-url").value = localStorage.getItem("tc_sb_url") ?? "";
@@ -15,7 +16,25 @@ export function fillSettings() {
     ? "  ・ STORAGE: PERSISTENT."
     : "  ・ STORAGE: BEST-EFFORT — PRINT A BACKUP.";
   $("sb-status").textContent = where + durable;
+  $("tilt-setup").hidden = !canTilt() && !isTilting();
+  showTilt();
 }
+
+function showTilt(problem                ) {
+  $("tilt-key").textContent = isTilting() ? "KEEP THE LIGHT STILL" : "LET THE LIGHT FOLLOW";
+  $("tilt-status").textContent = problem || (isTilting()
+    ? "THE LIGHT IS FOLLOWING YOUR PHONE. TILT IT."
+    : "TILT YOUR PHONE TO MOVE THE LIGHT ACROSS YOUR CARDS.");
+}
+$("tilt-key").onclick = async () => {
+  sndClick();
+  const key = $                   ("tilt-key");
+  if (isTilting()) { stopTilt(); return showTilt(); }
+  key.disabled = true;
+  const problem = await startTilt();
+  key.disabled = false;
+  showTilt(problem);
+};
 
 // Ask once for durable storage, and remember what the browser said (the sheet is
 // only filled when it prints, so this must not wait until then).

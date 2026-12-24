@@ -87,6 +87,13 @@
             <button type="button" id="sb-import-key" class="p-btn">IMPORT A FILE</button>
           </div>
           <input id="sb-import" type="file" accept="application/json,.json" hidden />
+
+          <!-- shown only where the foil can follow the phone (tilt.ts) -->
+          <div id="tilt-setup" hidden>
+            <div class="p-head p-head--sub"><div class="p-title">FOIL</div></div>
+            <p id="tilt-status" class="p-note" role="status"></p>
+            <div class="p-nav"><button type="button" id="tilt-key" class="p-btn"></button></div>
+          </div>
           <button type="button" class="p-end" data-cut title="tear the sheet off">— ✂ — — — — — — — — — — — —</button>
         </form>
       </div>
@@ -165,6 +172,7 @@
           </div>
           <div id="flood" class="flood" aria-hidden="true"></div>
           <p id="lcd-say" class="sr-only" role="status" aria-live="polite"></p>
+          <p id="lock-say" class="sr-only" role="alert"></p>
         </div>
       </div>
 

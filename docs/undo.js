@@ -1,75 +1,138 @@
-// Undo for deletes.
+// Undo, for deletes and for Discard.
+//
+// Deleting a card cascades its timers AND its whole history, and Discard throws a run
+// away, neither with any other way back. Rather than invent a trash can, we snapshot the
+// affected rows FIRST and offer them back for a few seconds: Device.importAll upserts by id.
+//
+// Two rules hold for every restore. It never leaves a second timer running, and it never
+// invents time: whatever passed between the delete and the Undo does not count.
 
-import { dev, renderAll } from "./state.js";
+import { dev, inTurn, renderAll } from "./state.js";
 import { el } from "./ui.js";
 import { sndSheet } from "./sound.js";
-                                                    
+import { fmtDuration } from "./core/format.js";
+import { pause, resume } from "./core/timer.js";
+import { MAX_TIMERS } from "./core/types.js";
+                                                                                        
 
-// ── UNDO ────────────────────────────────────────────────────────
-// Deleting a card cascades its timers AND its whole history, with no recovery and
-// (until the settings sheet's export) no backup. Rather than invent a trash can, we
-// snapshot the affected rows FIRST and offer them back for a few seconds:
-// Device.importAll upserts by id, so a restore returns byte-identical data.
 const UNDO_MS = 10_000;
 let undoTimer = 0;
+let offered               = null;      // the discarded run's timer, while its offer stands
 const elUndo = el("div", "undo-strip");
 elUndo.id = "undo-strip";
 elUndo.hidden = true;
 elUndo.setAttribute("role", "status");
 document.body.appendChild(elUndo);
 
-function offerUndo(message        , restore                     ) {
-  clearTimeout(undoTimer);
-  elUndo.innerHTML = "";
+function withdraw() { clearTimeout(undoTimer); elUndo.hidden = true; offered = null; }
+
+/** Nobody loses an offer they are reaching for. */
+function expire() {
+  if (elUndo.matches(":hover") || elUndo.contains(document.activeElement)) undoTimer = window.setTimeout(expire, 3000);
+  else withdraw();
+}
+// moving on counts as letting go, even where a tap elsewhere doesn't take the focus away
+document.addEventListener("pointerdown", (e) => {
+  if (!elUndo.contains(e.target        ) && elUndo.contains(document.activeElement)) (document.activeElement               ).blur();
+}, { capture: true });
+
+/** Offer it back. `restore` answers with a sentence if it turns out it can't. */
+function offerUndo(message        , restore                              , after = renderAll) {
+  withdraw();
+  const say = el("span", "undo-msg", message);
   const btn = el("button", "undo-key", "Undo")                     ;
   btn.type = "button";
   btn.onclick = async () => {
+    btn.disabled = true;                // a second press would restore over whatever came next
     clearTimeout(undoTimer);
-    elUndo.hidden = true;
     sndSheet(1);
-    await restore();
-    await renderAll();
+    const problem = await inTurn(restore);
+    await after();
+    if (!problem) return withdraw();
+    say.textContent = problem;
+    btn.remove();
+    undoTimer = window.setTimeout(withdraw, 4000);
   };
-  elUndo.append(el("span", "undo-msg", message), btn);
+  elUndo.replaceChildren(say, btn);
   // a modal dialog makes everything outside it inert, so the slip has to ride inside
   (document.querySelector("dialog[open]") ?? document.body).append(elUndo);
   elUndo.hidden = false;
-  undoTimer = window.setTimeout(() => { elUndo.hidden = true; }, UNDO_MS);
+  undoTimer = window.setTimeout(expire, UNDO_MS);
+  return btn;
+}
+
+/** Put rows back, leaving the machine as it is now unless told otherwise. */
+async function putBack(rows                                                                          , now          ) {
+  await dev.importAll({ version: 1, exportedAt: Date.now(), cards: [], timers: [], sessions: [],
+    slot: { cardId: now.card?.id ?? null, activeTimerId: now.timer?.id ?? null, locked: now.locked }, ...rows });
+}
+
+/** A run as it stood at `at`, running on from now only if it may. */
+function thaw(run         , at        , mayRun         )          {
+  if (run.pausedAt !== null) return run;
+  const held = pause(run, at);
+  return mayRun ? resume(held, Date.now()) : held;
 }
 
 export async function deleteCardWithUndo(c      ) {
   // snapshot BEFORE the delete — afterwards the rows are gone
   const timers = await dev.listTimers(c.id);
   const sessions = await dev.listSessions(c.id);
-  const wasLoaded = (await dev.view()).card?.id === c.id;
+  const before = await dev.view();
+  const wasActive = before.card?.id === c.id ? before.timer?.id ?? null : null, wasLoaded = before.card?.id === c.id;
+  const at = Date.now();
   await dev.deleteCard(c.id);
   await renderAll();
   offerUndo(`Deleted "${c.name}"`, async () => {
-    // Put the card back in the machine only if it was there AND nothing has replaced it;
-    // otherwise restore the slot as it is now, or undo would throw out a running card.
+    // Put the card back in the machine only if it was there AND nothing has replaced it,
+    // or undo would throw out a running card.
     const now = await dev.view();
     const reload = wasLoaded && !now.card;
-    await dev.importAll({ version: 1, exportedAt: Date.now(), cards: [c], timers, sessions,
-                          slot: { cardId: reload ? c.id : now.card?.id ?? null,
-                                  activeTimerId: reload ? c.lastTimerId ?? null : now.timer?.id ?? null, locked: now.locked } });
-  });
+    await putBack({
+      cards: [c], sessions,
+      timers: timers.map(t => t.liveSession ? { ...t, liveSession: thaw(t.liveSession, at, reload && t.id === wasActive) } : t),
+      ...(reload && { slot: { cardId: c.id, activeTimerId: wasActive, locked: now.locked } }),
+    }, now);
+  }).focus({ preventScroll: true });
 }
 
-export async function deleteTimerWithUndo(t       ) {
-  const card = await dev.getCard(t.cardId);
+/** `after` repaints whatever showed the timer, after the delete and again after an undo. */
+export async function deleteTimerWithUndo(t       , after                     ) {
+  const wasNext = (await dev.getCard(t.cardId))?.lastTimerId === t.id;
   await dev.deleteTimer(t.id);   // banks any in-progress run to history first
-  await renderAll();
+  await after();
   offerUndo(`Deleted timer "${t.name}"`, async () => {
+    const card = await dev.getCard(t.cardId);
+    if (!card) return "Its card is gone";
+    if ((await dev.listTimers(t.cardId)).length >= MAX_TIMERS) return `A card holds ${MAX_TIMERS} timers`;
     // Restore the CONFIG with no live session: deleteTimer already banked the run to
     // history, so bringing liveSession back would leave the same stretch of time
     // counted twice — once on the timer, once in the ledger.
-    const restored        = { ...t, liveSession: null };
-    // leave the slot exactly as it is; only the timer row is coming back
+    await putBack({ cards: wasNext ? [{ ...card, lastTimerId: t.id }] : [], timers: [{ ...t, liveSession: null }] }, await dev.view());
+  }, after).focus({ preventScroll: true });
+}
+
+/** Throw the run away, and offer it back. A finished round is banked by reset() instead of
+ *  thrown away, so there is nothing to undo. */
+export async function discardWithUndo() {
+  const at = Date.now();
+  const v = await inTurn(async () => { const before = await dev.view(); await dev.reset(); return before; });
+  await renderAll();
+  const run = v.timer?.liveSession;
+  if (!run || v.locked || v.state === "finished") return;
+  offerUndo(`Discarded ${fmtDuration(v.elapsedMs)}`, async () => {
     const now = await dev.view();
-    await dev.importAll({ version: 1, exportedAt: Date.now(), cards: card ? [card] : [],
-                          timers: [restored], sessions: [],
-                          slot: { cardId: now.card?.id ?? null, activeTimerId: now.timer?.id ?? null, locked: now.locked } });
+    const t = (await dev.listTimers(run.cardId)).find(x => x.id === run.timerId);
+    if (!t) return "Its timer is gone";
+    if (t.liveSession) return "It is already running again";
+    await putBack({ timers: [{ ...t, liveSession: thaw(run, at, now.timer?.id === t.id) }] }, now);
   });
+  offered = v.timer;
+}
+
+/** A discarded run can't come back once its timer has started a new one. */
+export function withdrawStale(v          ) {
+  if (offered && v.timer?.id === offered.id && v.timer.liveSession) withdraw();
 }
 
 /** Bring the slip back out of a dialog that is closing, so its Undo stays reachable. */

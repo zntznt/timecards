@@ -6,6 +6,8 @@ import { $, el, button, isoDate, reducedMotion, replay, shortDur } from "./ui.js
 import { playAlarm, sndClick, sndDenied, sndFlip, sndTick } from "./sound.js";
 import { art, rarityFor, starText, DEFAULT_COLOR } from "./card-face.js";
 import { openCardEditor } from "./card-editor.js";
+import { lightFoil } from "./foil.js";
+import { REST } from "./light.js";
 import { deleteCardWithUndo, deleteTimerWithUndo, rescueUndo } from "./undo.js";
 import { flyTap } from "./motion.js";
 import { scoldLock } from "./machine.js";
@@ -34,6 +36,7 @@ export async function openHeld(cardId        , opts                             
     openForm(timers.find(t => t.id === opts.form) ?? null, !!opts.launch);
   }
   elHeld.showModal();
+  lightFoil(elFront.firstElementChild               , REST);   // it had no size until now
   sndFlip();
   await turn(true);
 }
@@ -129,8 +132,7 @@ function timerRow(card      , t       , next         , ms        , now        ) 
     button("mini", "✕", `delete timer ${t.name}`, async () => {
       if (frozen()) return;
       sndClick();
-      await deleteTimerWithUndo(t);      // its run is banked first, and Undo brings it back
-      await refresh();
+      await deleteTimerWithUndo(t, refresh);      // its run is banked first, and Undo brings it back
     }));
   return li;
 }

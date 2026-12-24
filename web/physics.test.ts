@@ -1,7 +1,7 @@
 // Runnable self-check for the motion maths: `node web/physics.test.ts`.
 
 import assert from "node:assert/strict";
-import { springStep, padContact, pull } from "./physics.ts";
+import { springStep, padContact, pull, drawn, touching } from "./physics.ts";
 import type { Spring } from "./physics.ts";
 
 let passed = 0;
@@ -35,6 +35,38 @@ test("the pad pulls only inside its radius, harder toward the middle", () => {
   assert.equal(pull(999, 200, 0.5), 0);
   assert.equal(pull(0, 200, 0.5), 0.5);
   assert.ok(pull(50, 200, 0.5) > pull(150, 200, 0.5));
+});
+
+// The same steps motion.ts takes each frame, with the hand arriving in a quarter second.
+function hold(pad: { x: number; y: number; w: number; h: number }, path: Array<[number, number, number]>) {
+  let x: Spring = { x: 0, v: 0 }, y: Spring = { x: pad.h * 4, v: 0 }, armed = true, taps = 0;
+  let from = { x: 0, y: pad.h * 4 };
+  for (const [hx, hy, seconds] of path) {
+    for (let i = 0; i < seconds * 60; i++) {
+      const k = Math.min(1, i / 15), hand = { x: from.x + (hx - from.x) * k, y: from.y + (hy - from.y) * k };
+      const to = armed ? drawn(hand, pad) : hand;
+      x = springStep(x, to.x, 420, 30, 1 / 60); y = springStep(y, to.y, 420, 30, 1 / 60);
+      const c = padContact(armed, touching(armed, { x: x.x, y: y.x }, hand, pad));
+      armed = c.armed; if (c.tap) taps++;
+    }
+    from = { x: hx, y: hy };
+  }
+  return taps;
+}
+const PADS = [[173, 103.5], [173, 88.3], [96, 86.5], [74, 70], [107, 95]].map(([w, h]) => ({ x: 0, y: 0, w, h }));
+
+test("a card held still anywhere around the pad never taps twice", () => {
+  let tapped = 0;
+  for (const pad of PADS) for (let ax = 0; ax <= 2.4; ax += 0.08) for (let ay = 0; ay <= 3; ay += 0.08) {
+    const n = hold(pad, [[pad.w * ax, pad.h * ay, 3]]);
+    assert.ok(n <= 1, `${n} taps at ${ax.toFixed(2)}, ${ay.toFixed(2)} of ${pad.w}x${pad.h}`);
+    tapped += n;
+  }
+  assert.ok(tapped > 100, "the middle of the grid does tap");
+});
+
+test("leaving the pad and coming back taps again", () => {
+  for (const pad of PADS) assert.equal(hold(pad, [[0, 0, 0.6], [0, pad.h * 2.6, 0.5], [0, 0, 0.6]]), 2, `${pad.w}x${pad.h}`);
 });
 
 console.log(`\n${passed} physics checks passed.`);

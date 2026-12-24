@@ -85,8 +85,11 @@ export function layoutHand() {
   const min = w * 0.68, max = w * 1.03;
   const step = items.length > 1 ? Math.min(max, Math.max(min, (view - w - 48) / (items.length - 1))) : max;
   elRow.style.setProperty("--step", `${step}px`);
+  elHand.classList.toggle("fits", !handScrolls());
   arc();
 }
+/** Too many cards for the screen, so a sideways swipe scrolls them. */
+export const handScrolls = () => elHand.scrollWidth > elHand.clientWidth + 1;
 function arc() {
   const view = elHand.clientWidth, mid = elHand.scrollLeft + view / 2, half = Math.max(view, 620) / 2;
   const items = [...elRow.children] as HTMLElement[];

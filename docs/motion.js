@@ -5,14 +5,16 @@
 
 import { $, el, reducedMotion, replay } from "./ui.js";
 import { sndFlip } from "./sound.js";
-import { slotOf, setAway, isAway, restOf } from "./hand.js";
+import { slotOf, setAway, isAway, restOf, handScrolls } from "./hand.js";
 import { performTap } from "./tap.js";
-import { springStep, padContact, pull } from "./physics.js";
+import { flightFrame, lightFoil, pointAt, watchFoil } from "./foil.js";
+import { flightLight } from "./light.js";
+import { springStep, padContact, padReach, drawn, touching } from "./physics.js";
                                            
                                           
 
             
-                                                                                                       
+                                                                                                                         
                                                                                  
                                 
                                                                      
@@ -40,10 +42,12 @@ function lift(id        , mode             )             {
   body.append(card.firstElementChild .cloneNode(true), slot.querySelector(".ear") .cloneNode());
   node.style.width = `${card.offsetWidth}px`; node.style.height = `${card.offsetHeight}px`;
   node.append(shade, body);
+  const art = body.querySelector(".art")               ;
   elAir.append(node);
+  watchFoil(art);
   setAway(id, true);
   const a      = {
-    id, node, body, shade, half: { w: card.offsetWidth / 2, h: card.offsetHeight / 2 },
+    id, node, body, art, shade, half: { w: card.offsetWidth / 2, h: card.offsetHeight / 2 },
     x: { x: rest.x, v: 0 }, y: { x: rest.y, v: 0 }, turn: { x: rest.angle, v: 0 }, size: { x: 1, v: 0 },
     tiltX: 0, tiltY: 0, mode, px: rest.x, py: rest.y, armed: true, source: "click", taps: 0, lifting: 0,
   };
@@ -68,18 +72,17 @@ function wake() {
 const clamp = (n        , m        ) => Math.max(-m, Math.min(m, n));
 
 function frame(now        ) {
-  const dt = (now - last) / 1000; last = now;
+  const dt = (now - last) / 1000, light = flightFrame(now - last); last = now;
   const pad = padBox(), still = reducedMotion();
-  const radius = Math.max(pad.w, pad.h) * 2.3;
+  const radius = padReach(pad);
   let closest = 0;
 
   for (const a of [...air.values()]) {
     let tx = pad.x, ty = pad.y, turn = 0, size = 1.06, k = 420, c = 30;
-    const d = Math.hypot(a.px - pad.x, a.py - pad.y);
 
     if (a.mode === "drag") {
-      const p = still || !a.armed ? 0 : pull(d, radius, 0.6);
-      tx = a.px + (pad.x - a.px) * p; ty = a.py + (pad.y - a.py) * p;
+      const hand = { x: a.px, y: a.py };
+      ({ x: tx, y: ty } = still || !a.armed ? hand : drawn(hand, pad));
       turn = clamp(a.x.v * 0.014, 16);
       size = 1.1;
     } else if (a.mode === "fly") {
@@ -103,23 +106,18 @@ function frame(now        ) {
       a.tiltX += (clamp(-a.y.v * 0.024, 30) - a.tiltX) * ease;
     }
 
-    // contact: the middle of the card is over the pad. Leaving takes a little more than
-    // arriving, so a card held on the edge can't chatter.
+    // contact: the middle of the card is over the pad
     if (a.mode !== "home") {
-      const slack = a.armed ? 0.95 : 1.25;
-      const over = (x        , y        ) => Math.abs(x - pad.x) < pad.w * slack && Math.abs(y - pad.y) < pad.h * slack;
-      // after a tap the HAND has to leave too, or a card bounced by the lock would drop
-      // back under a still pointer and be refused again and again
-      const touching = over(a.x.x, a.y.x) || (a.mode === "drag" && !a.armed && over(a.px, a.py));
+      const on = touching(a.armed, { x: a.x.x, y: a.y.x }, a.mode === "drag" ? { x: a.px, y: a.py } : null, pad);
       const settled = a.mode === "drag" || Math.abs(a.y.x - pad.y) < pad.h * 0.45;   // a flight lands square
-      const hit = padContact(a.armed, touching && (settled || !a.armed));
+      const hit = padContact(a.armed, on && (settled || !a.armed));
       if (a.mode === "drag") a.armed = hit.armed;
       else if (hit.tap) a.armed = false;
       if (hit.tap) contact(a);
       const reach = Math.hypot(a.x.x - pad.x, a.y.x - pad.y);
       closest = Math.max(closest, 1 - Math.min(1, reach / radius));
     }
-    draw(a);
+    draw(a, light);
   }
 
   if (Math.abs(closest - near) > 0.004 || (closest === 0 && near !== 0)) {
@@ -129,15 +127,14 @@ function frame(now        ) {
   raf = air.size ? requestAnimationFrame(frame) : 0;
 }
 
-function draw(a     ) {
+function draw(a     , light         ) {
   const { x, y } = { x: a.x.x - a.half.w, y: a.y.x - a.half.h };
   a.node.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0)`;
   a.body.style.transform = `rotate(${a.turn.x.toFixed(2)}deg) rotateX(${a.tiltX.toFixed(2)}deg) rotateY(${a.tiltY.toFixed(2)}deg) scale(${a.size.x.toFixed(3)})`;
   const h = (a.size.x - 1) * 260;                                   // height above the desk
   a.shade.style.transform = `translate(${(h * 0.3).toFixed(1)}px,${(8 + h).toFixed(1)}px) rotate(${a.turn.x.toFixed(2)}deg) scale(${(0.96 + h * 0.001).toFixed(3)})`;
-  // the foil catches the light by tilt, and by where the card is under it
-  a.body.style.setProperty("--gx", (0.5 + a.tiltY / 40 + a.x.x / innerWidth - 0.5).toFixed(3));
-  a.body.style.setProperty("--gy", (0.5 + a.tiltX / 40 + a.y.x / innerHeight - 0.5).toFixed(3));
+  // the foil catches the light by tilt, and by where the card is under the lamp
+  if (light) lightFoil(a.art, flightLight(a.tiltX, a.tiltY, a.x.x, a.y.x, a.half.w * 2, a.half.h * 2, innerWidth, innerHeight));
 }
 
 function contact(a     ) {
@@ -169,8 +166,9 @@ export function flyTap(id        , source           ) {
 }
 
 // ── picking a card up ───────────────────────────────────────────
-// Touch: `touch-action: pan-x` leaves sideways swipes to the hand's own scrolling and
-// gives us the rest. Mouse: any direction picks the card up.
+// Touch: while the hand scrolls, a mostly sideways swipe belongs to it (`touch-action:
+// pan-x`), and the browser only says so after a few moves, so don't lift on those. Mouse,
+// or a hand that fits: any direction picks the card up.
 const THRESH = 6;
 let press                                                                                                                           = null;
 let suppressClick = false;
@@ -189,7 +187,9 @@ elList.addEventListener("pointerdown", (e) => {
 window.addEventListener("pointermove", (e) => {
   if (!press || e.pointerId !== press.pointer) return;
   if (!press.air) {
-    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < THRESH) return;
+    const dx = Math.abs(e.clientX - press.x), dy = Math.abs(e.clientY - press.y);
+    if (Math.hypot(dx, dy) < THRESH) return;
+    if (e.pointerType === "touch" && dx >= dy && handScrolls()) return;
     press.air = lift(press.id, "drag");
     if (!press.air) { press = null; return; }
     press.air.source = "drag";
@@ -218,12 +218,19 @@ elList.addEventListener("click", (e) => {
   flyTap(id, e.detail === 0 ? "key" : "click");
 });
 
+// A held-down Enter repeats, and a repeat is not another tap.
+elList.addEventListener("keydown", (e) => { if (e.repeat && e.key === "Enter") e.preventDefault(); });
+
 // A resting card leans toward the pointer. Mouse only: a finger covers it.
 elList.addEventListener("pointermove", (e) => {
   if (e.pointerType !== "mouse" || press?.air || reducedMotion()) return;
   const card = (e.target               ).closest(".card:not(.blank)")                      ;
   if (!card) return;
   const r = card.getBoundingClientRect();
-  const gx = (e.clientX - r.left) / r.width, gy = (e.clientY - r.top) / r.height;
-  card.style.setProperty("--gx", gx.toFixed(3)); card.style.setProperty("--gy", gy.toFixed(3));
+  const art = card.querySelector(".art")               ;
+  if (lit && lit !== art) pointAt(lit, null);
+  lit = art;
+  pointAt(art, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
 });
+let lit                     = null;
+elList.addEventListener("pointerleave", () => { if (lit) pointAt(lit, null); lit = null; });

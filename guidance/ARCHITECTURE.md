@@ -96,16 +96,23 @@ Design: `design/2026-12-24-tap-ui-design.md`.
 | `tap.ts`          | `performTap()`: the only way to tap a card. Taps are queued.         |
 | `motion.ts`       | Drag, flight, the pad's pull and contact.                            |
 | `physics.ts`      | Pure spring and contact maths. Tested by `physics.test.ts`.          |
+| `foil.ts`, `shader.ts` | Draws card art with one shared WebGL context, copied into each card's own canvas. |
+| `light.ts`        | Pure maths: where the light falls on a card. Tested by `light.test.ts`. |
+| `tilt.ts`         | Lets the light follow the phone's motion sensor. Off until asked for. |
 | `hand.ts`         | The fanned hand. Updates cards in place, never rebuilds them.        |
 | `card-face.ts`    | Foil, texture, emblem and stars, shared by everything that draws art. |
 | `machine.ts`      | Screen, pad state, button, timer keys, lock, and the 10 Hz tick.     |
 | `held-card.ts`    | A card turned over: record, timers and the timer form.               |
 | `card-editor.ts`, `paper.ts`, `settings.ts`, `undo.ts`, `sound.ts`, `ui.ts` | What they say. |
 
-Three rules keep it honest:
+Five rules keep it honest:
 
 - **The core call happens at contact and never waits for an animation**, and the screen
   only ever renders a `SlotView`. An interrupted animation can't leave a wrong state.
 - **What flies is a copy.** The real card stays in the hand, hidden, so a repaint, a delete
   or a cancelled gesture can't strand it.
+- **The foil is an extra.** Without a real graphics chip, or after a lost context, the CSS
+  foil in `app.css` shows instead. Nothing draws unless a light moved.
+- **Undo never runs two timers and never invents time.** Restored runs go through `thaw()`
+  in `undo.ts`, and restores wait their turn behind taps (`inTurn()` in `state.ts`).
 - **New ways to tap** (a phone's NFC, a USB reader) call `flyTap()` or `performTap()`.

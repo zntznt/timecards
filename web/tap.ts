@@ -1,7 +1,7 @@
 // The tap. Every source — a dragged card, a click, the keyboard — comes through here, so
 // a tap always does the same thing and always looks the same.
 
-import { dev, live, renderAll } from "./state.ts";
+import { dev, inTurn, live, renderAll } from "./state.ts";
 import { $, replay, reducedMotion } from "./ui.ts";
 import { sndReader } from "./sound.ts";
 import { art } from "./card-face.ts";
@@ -11,12 +11,8 @@ import type { Card } from "../core/types.ts";
 
 export type TapSource = "drag" | "click" | "key" | "phone" | "serial";
 
-// Taps read, then write, the slot; two at once would both see the old state and one would
-// vanish. Queue them so each sees the result of the one before.
-let queue: Promise<unknown> = Promise.resolve();
-
 export function performTap(cardId: string, source: TapSource): Promise<"tapped" | "refused"> {
-  const run = async (): Promise<"tapped" | "refused"> => {
+  return inTurn(async () => {
     let v;
     const before = live.view?.card?.id ?? null;
     live.taps++;
@@ -31,10 +27,7 @@ export function performTap(cardId: string, source: TapSource): Promise<"tapped" 
     contactEvent(v.card, before === cardId);
     await renderAll();         // a repeat banks a round, so the card's total may have moved
     return "tapped";
-  };
-  const result = queue.then(run, run);
-  queue = result;
-  return result;
+  });
 }
 
 const elFlood = $("flood");

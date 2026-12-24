@@ -106,6 +106,10 @@ document.querySelectorAll<HTMLButtonElement>("[data-cut]").forEach(b => {
 // ── the DETAILED report: overview / one page per card / session log ──
 let pdPage = 1;
 let pdPageEls: HTMLElement[] = [];
+const LOG_ROWS = 12, FEW_PAGES = 5;            // up to this many, Next is quick enough
+const pdMonths = new Map<string, number>();    // each month in the log, and the page it begins on
+const elJump = $<HTMLSelectElement>("pd-jump");
+elJump.onchange = () => { sndTick(); showPdPage(pdMonths.get(elJump.value) ?? 1); };
 function pdRow(label: string, value: string): HTMLElement {
   const r = el("div", "p-row");
   r.append(el("span", "", label), el("b", "", value));
@@ -113,6 +117,7 @@ function pdRow(label: string, value: string): HTMLElement {
 }
 function showPdPage(n: number) {
   pdPage = Math.max(1, Math.min(pdPageEls.length, n));
+  elJump.value = [...pdMonths].findLast(([, at]) => at <= pdPage)?.[0] ?? "";
   const host = $("pd-pages"); host.innerHTML = "";
   if (pdPageEls[pdPage - 1]) host.appendChild(pdPageEls[pdPage - 1]);
   $("pd-pgno").textContent = String(pdPage);
@@ -233,9 +238,10 @@ async function renderDetailed() {
   pages.push(p4);
 
   // ── pages 5+: the LOG, grouped by day, chunked ──
-  const recents = Stats.recent(sessions, cards, timers, now, 60);
+  const recents = Stats.recent(sessions, cards, timers, now, sessions.length);
   const chunks: Array<typeof recents> = [];
-  for (let i = 0; i < recents.length; i += 12) chunks.push(recents.slice(i, i + 12));
+  for (let i = 0; i < recents.length; i += LOG_ROWS) chunks.push(recents.slice(i, i + LOG_ROWS));
+  pdMonths.clear();
   if (!chunks.length) {
     const pl = el("div", "");
     pl.append(el("h3", "p-lbl", "SESSION LOG"), el("div", "pd-note", "no sessions yet"));
@@ -244,9 +250,12 @@ async function renderDetailed() {
   chunks.forEach((chunk, ci) => {
     const pl = el("div", "");
     pl.appendChild(el("h3", "p-lbl", `SESSION LOG (${ci + 1}/${chunks.length})`));
+    const from = ci * LOG_ROWS + 1, to = from + chunk.length - 1;
+    pl.appendChild(el("div", "pd-note", `${from === to ? `SESSION ${from}` : `SESSIONS ${from}-${to}`} OF ${recents.length}`));
     let lastDay = "";
     for (const r of chunk) {
-      const day = isoDate(r.session.startedAt);
+      const day = isoDate(r.session.startedAt), month = day.slice(0, 7);
+      if (!pdMonths.has(month)) pdMonths.set(month, pages.length + 1);
       if (day !== lastDay) { lastDay = day; pl.appendChild(el("div", "pd-day", day)); }
       const when = new Date(r.session.startedAt);
       const sub = el("div", "pd-sub");
@@ -259,6 +268,8 @@ async function renderDetailed() {
     pages.push(pl);
   });
 
+  elJump.hidden = chunks.length <= FEW_PAGES;
+  elJump.replaceChildren(new Option("MONTH", ""), ...[...pdMonths.keys()].map(m => new Option(m, m)));
   pdPageEls = pages;
   showPdPage(1);
 }

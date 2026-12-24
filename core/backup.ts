@@ -11,7 +11,8 @@ type Shape = Record<string, Check>;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text: Check = v => typeof v === "string";
 const id: Check = v => typeof v === "string" && v !== "";
-const number: Check = v => Number.isFinite(v);
+// Past the biggest exact whole number, SQLite takes it but can't give it back: every total, and export, fails.
+const number: Check = v => Number.isFinite(v) && Math.abs(v as number) <= Number.MAX_SAFE_INTEGER;
 const mode: Check = v => v === "up" || v === "down";
 const maybe = (is: Check): Check => v => v === undefined || v === null || is(v);
 

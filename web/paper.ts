@@ -227,7 +227,7 @@ async function renderDetailed() {
     const head = el("div", "bd-card-head");
     const bar = document.createElement("u"); const fill = document.createElement("i");
     fill.style.width = `${pct}%`; bar.appendChild(fill);
-    head.append(el("span", "", c.name), bar, el("b", "", `${pct}% ・ wk ${shortDur(wkByCard.get(c.id) ?? 0)}`));
+    head.append(el("span", "", c.name), bar, el("b", "", `${pct}% ・ wk ${shortDur(wkByCard.get(c.cardId) ?? 0)}`));
     p4.appendChild(head);
   }
   pages.push(p4);

@@ -11,7 +11,7 @@ import { dev, inTurn, renderAll } from "./state.ts";
 import { el } from "./ui.ts";
 import { sndSheet } from "./sound.ts";
 import { fmtDuration } from "../core/format.ts";
-import { pause, resume } from "../core/timer.ts";
+import { closedSince, pause, resume } from "../core/timer.ts";
 import { MAX_TIMERS } from "../core/types.ts";
 import type { Card, Session, SlotView, Timer, TimecardsExport } from "../core/types.ts";
 
@@ -63,8 +63,10 @@ function offerUndo(message: string, restore: () => Promise<string | void>, after
 
 /** Put rows back, leaving the machine as it is now unless told otherwise. */
 async function putBack(rows: Partial<Pick<TimecardsExport, "cards" | "timers" | "sessions" | "slot">>, now: SlotView) {
-  await dev.importAll({ version: 1, exportedAt: Date.now(), cards: [], timers: [], sessions: [],
-    slot: { cardId: now.card?.id ?? null, activeTimerId: now.timer?.id ?? null, locked: now.locked }, ...rows });
+  // a file imported meanwhile may have saved one of these runs, with less time than it had here
+  const closed = closedSince(rows.timers ?? [], await dev.listSessions(), Date.now());
+  await dev.importAll({ version: 1, exportedAt: Date.now(), cards: [], timers: [],
+    slot: { cardId: now.card?.id ?? null, activeTimerId: now.timer?.id ?? null, locked: now.locked }, ...rows, sessions: [...rows.sessions ?? [], ...closed] });
 }
 
 /** A run as it stood at `at`, running on from now only if it may. */

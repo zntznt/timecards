@@ -714,6 +714,35 @@ await test("restore: a run the file saved earlier never shortens the time kept h
   assert.equal((await longer.dev.listSessions()).length, 1);
 });
 
+await test("undo: a run a file saved meanwhile comes back with the time it had, closed and once", async () => {
+  for (const [state, ms] of [["paused", 64_000], ["running", 64_000], ["finished", 30_000]] as const) {
+    const { dev, tick, at } = harness();
+    const card = await dev.createCard("Writing", state === "finished" ? { defaultMode: "down", defaultTargetMs: 30_000 } : {});
+    await dev.tap(card.id); tick(4_000);
+    const file = asFile(await dev.exportAll()), run = file.timers[0].liveSession!;
+    file.timers[0].liveSession = null;
+    file.sessions = [{ ...run, endedAt: run.startedAt + 4_000 }];
+    tick(60_000);
+    if (state === "paused") await dev.stop();
+    // what Undo keeps when the card is deleted, and hands back later: the run as it stood, held
+    const timers = asFile(await dev.listTimers(card.id)).map(t => ({ ...t, liveSession: T.pause(t.liveSession!, at()) }));
+    const undo = async () => dev.importAll({ version: 1, exportedAt: at(), cards: [card], timers,
+      sessions: T.closedSince(timers, await dev.listSessions(), at()), slot: { cardId: null, activeTimerId: null } });
+    await dev.deleteCard(card.id);
+    tick(3_000); await dev.restore(asFile(file)); tick(5_000);
+    await undo(); await undo();
+    assert.equal(await dev.totalMs(card.id), ms, state);
+    const all = await dev.listSessions();
+    assert.equal(all.length, 1);
+    assert.ok(all[0].endedAt);
+    assert.equal((await dev.listTimers(card.id))[0].liveSession, null, "and not live as well");
+
+    await dev.deleteCard(card.id); await undo();           // with no file in between, exactly what was there
+    assert.deepEqual(await dev.listTimers(card.id), timers);
+    assert.equal((await dev.listSessions()).length, 0);
+  }
+});
+
 await test("pure: dayCountOf counts whole calendar days, both directions", async () => {
   const card = (deadline: number, kind: "until" | "since") =>
     ({ id: "c", name: "C", category: null, color: null, nfcUid: null, createdAt: 0, deadline, deadlineKind: kind }) as Card;

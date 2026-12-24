@@ -154,6 +154,13 @@ export function bigButtonAction(state: RunState): "start" | "pause" | "resume" |
   }
 }
 
+/** The runs on `timers` that history has already closed, closed as they stand on the timer.
+ *  Handed to importAll() beside the timers, the longer of the two times is kept. */
+export function closedSince(timers: Timer[], history: Session[], now: number): Session[] {
+  const saved = new Set(history.map(s => s.id));
+  return timers.flatMap(t => t.liveSession && saved.has(t.liveSession.id) ? stop(t.liveSession, now) : []);
+}
+
 /** True if `other` is the same run as `own`, resumed since `own` was copied and holding
  *  more time. Paused time only ever grows, so it orders the copies of one run. */
 export function wentFurther(other: Session | null, own: Session, now: number): boolean {

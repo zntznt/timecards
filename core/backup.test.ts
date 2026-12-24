@@ -52,16 +52,20 @@ await test("fields a file leaves out are filled in, so no total can become NaN",
     for (const s of [...f.sessions, ...f.timers.map((t: any) => t.liveSession).filter(Boolean)]) for (const k of ["pausedAt", "targetMs", "timerId", "mode"]) delete s[k];
     for (const c of f.cards) for (const k of ["category", "color", "nfcUid"]) delete c[k];
     f.version = null;
+    delete f.slot.activeTimerId;                           // the first browser version had none
   });
   const dev = new Device(new SqliteStore(":memory:"), () => 5_000_000);
   await dev.restore(readBackup(text));
   assert.equal(await dev.totalMs("writing"), 60_000);
+  await dev.slot("tea"); await dev.slot("writing");
   assert.equal((await dev.view()).elapsedMs, 5_000);
 });
 
 await test("the command line checks the file too, and leaves everything as it was", async () => {
   const home = mkdtempSync(join(tmpdir(), "timecards-backup-")), cli = new URL("../cli/timecards.ts", import.meta.url).pathname;
-  const run = (...args: string[]) => spawnSync(process.execPath, [...process.execArgv, cli, ...args], { env: { ...process.env, HOME: home }, encoding: "utf8" });
+  // only a throwaway HOME: with someone's sync settings passed on, this would write to their project
+  const env = { PATH: process.env.PATH, HOME: home, NODE_OPTIONS: process.env.NODE_OPTIONS };
+  const run = (...args: string[]) => spawnSync(process.execPath, [...process.execArgv, cli, ...args], { env, encoding: "utf8" });
   try {
     run("new", "Mine");
     const before = run("cards", "--json").stdout, { file } = await used(), path = join(home, "f.json");
@@ -96,7 +100,7 @@ await test("a backup with one damaged record is refused, and says which", async 
     [/card 1 of 2 is damaged/, f => { f.cards[0] = null; }],
     [/card 1 of 2 is damaged \(emblem\)/, f => { f.cards[0].emblem = 5; }],
     [/card 1 of 2 is damaged \(id\)/, f => { f.cards[0].id = ""; }],
-    [/timer 1 of 2 is damaged \(targetMs\)/, f => { f.timers[0].targetMs = -5; }],
+    [/timer 1 of 2 is damaged \(targetMs\)/, f => { f.timers[0].targetMs = "5"; }],
     [/2 of 5 records are damaged; the first is card 2 of 2 \(name\)/, f => { f.cards[1].name = 7; f.sessions[0].startedAt = null; }],
     [/timer 1 of 2 is damaged \(cardId\)/, f => { delete f.timers[0].cardId; }],
     [/timer 2 of 2 is damaged \(mode\)/, f => { f.timers[1].mode = "sideways"; }],

@@ -12,16 +12,15 @@ const isObject = (v         )                               => typeof v === "obj
 const text        = v => typeof v === "string";
 const id        = v => typeof v === "string" && v !== "";
 const number        = v => Number.isFinite(v);
-const length        = v => number(v) && (v          ) >= 0;
 const mode        = v => v === "up" || v === "down";
 const maybe = (is       )        => v => v === undefined || v === null || is(v);
 
-const RUN        = { id, cardId: id, timerId: maybe(text), mode: maybe(mode), targetMs: maybe(length),
+const RUN        = { id, cardId: id, timerId: maybe(text), mode: maybe(mode), targetMs: maybe(number),
   startedAt: number, endedAt: maybe(number), pausedMs: number, pausedAt: maybe(number) };
 const SHAPES                                                 = {
   cards: { id, name: text, category: maybe(text), color: maybe(text), nfcUid: maybe(text), createdAt: maybe(number),
     lastTimerId: maybe(text), deadline: maybe(number), deadlineKind: maybe(text), emblem: maybe(text), foil: maybe(text), texture: maybe(text) },
-  timers: { id, cardId: id, name: text, mode, targetMs: maybe(length), order: maybe(number), alarmStyle: maybe(text),
+  timers: { id, cardId: id, name: text, mode, targetMs: maybe(number), order: maybe(number), alarmStyle: maybe(text),
     liveSession: maybe(v => !wrong(v, RUN)) },
   sessions: RUN,
 };
@@ -71,5 +70,6 @@ export function readBackup(file        )                  {
   for (const c of backup.cards ?? []) fill(c, EMPTY_CARD);
   for (const t of backup.timers ?? []) if (t.liveSession) fill(t.liveSession, EMPTY_RUN);
   for (const s of backup.sessions ?? []) fill(s, EMPTY_RUN);
+  if (backup.slot) fill(backup.slot, { cardId: null, activeTimerId: null });
   return backup;
 }

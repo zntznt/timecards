@@ -7,7 +7,7 @@
 // lost. Finishing (or a natural countdown end / repeat / timer delete) banks the
 // active session into history; stop = freeze & keep, reset = discard.
 
-                                                                                                                                
+                                                                                                                                      
 import { MAX_TIMERS } from "./types.js";
 import * as T from "./timer.js";
 
@@ -135,7 +135,7 @@ export class Device {
    *  leave the slot pointing at a card that no longer exists, and locked, so eject()
    *  would go on refusing to clear it. There is nothing left to suspend here. */
   async deleteCard(id        )                {
-    const slot = await this.store.getSlot();
+    const slot = await this.getSlot();
     if (slot.cardId === id) await this.store.setSlot({ cardId: null, activeTimerId: null, locked: false });
     for (const t of await this.store.listTimers(id)) await this.store.deleteTimer(t.id);
     await this.store.deleteCard(id);
@@ -200,7 +200,7 @@ export class Device {
         await this.store.updateCard({ ...card, lastTimerId: remaining[0]?.id ?? null });
       }
       // If the deleted timer was active in the slot, repoint the slot.
-      const slot = await this.store.getSlot();
+      const slot = await this.getSlot();
       if (slot.cardId === card.id && slot.activeTimerId === timerId) {
         await this.store.setSlot({ ...slot, activeTimerId: remaining[0]?.id ?? null });
       }
@@ -212,7 +212,7 @@ export class Device {
    *  (pauses its session, kept on the timer) and activates the target (its held
    *  session resumes when pressed; a paused held session stays paused until press). */
   async switchTimer(timerId        )                    {
-    const slot = await this.store.getSlot();
+    const slot = await this.getSlot();
     if (!slot.cardId || slot.locked) return this.view();
     const target = await this.store.getTimer(timerId);
     if (!target || target.cardId !== slot.cardId) return this.view(); // not this card's timer
@@ -238,7 +238,7 @@ export class Device {
     const card = await this.requireCard(cardId);
     const timer = await this.requireTimer(timerId);
     if (timer.cardId !== cardId) throw new Error(`Timer "${timer.name}" is not on card "${cardId}"`);
-    if ((await this.store.getSlot()).cardId === cardId) return this.switchTimer(timerId);
+    if ((await this.getSlot()).cardId === cardId) return this.switchTimer(timerId);
     await this.store.updateCard({ ...card, lastTimerId: timerId });
     return this.view();
   }
@@ -264,7 +264,7 @@ export class Device {
    *  card in the slot — unlock first. */
   async slot(cardId        )                    {
     await this.requireCard(cardId);
-    const current = await this.store.getSlot();
+    const current = await this.getSlot();
     if (current.locked) return this.view();
     if (current.cardId === cardId) return this.view();
     // Suspend the outgoing card's active timer (pause if running — kept on timer).
@@ -287,7 +287,7 @@ export class Device {
   /** Remove the card from the device. Its active timer is suspended (held, not lost).
    *  Ignored while locked. */
   async eject()                    {
-    const slot = await this.store.getSlot();
+    const slot = await this.getSlot();
     if (slot.locked) return this.view();
     await this.suspendActive(slot);
     await this.store.setSlot({ cardId: null, activeTimerId: null, locked: false });
@@ -304,10 +304,12 @@ export class Device {
    *  configuration (eject/slot/switch/stop/reset/finish), but you can still
    *  start/pause/resume/repeat the running session. `press` alone ignores the lock. */
   async press(opts                                          = {})                    {
-    const slot = await this.store.getSlot();
+    const slot = await this.getSlot();
     if (!slot.cardId || !slot.activeTimerId) return this.view();
     const timer = await this.store.getTimer(slot.activeTimerId);
     if (!timer) return this.view();
+    // on record before it runs: a stand-in could change under a running timer
+    if (!(await this.store.getSlot()).activeTimerId) await this.store.setSlot(slot);
     const now = this.now();
     const action = T.bigButtonAction(T.runState(timer.liveSession, now));
     switch (action) {
@@ -340,7 +342,7 @@ export class Device {
    *  trapped a locked, ringing countdown — stop/reset/finish are all frozen, so the
    *  only way out was the lock latch itself. */
   async repeat()                    {
-    const slot = await this.store.getSlot();
+    const slot = await this.getSlot();
     if (!slot.activeTimerId) return this.view();
     const timer = await this.store.getTimer(slot.activeTimerId);
     if (!timer || !timer.liveSession) return this.view(); // nothing to repeat
@@ -357,7 +359,7 @@ export class Device {
    *  only banked to history when it finishes naturally, is repeated, the timer is
    *  deleted, or you call finish(). Ignored while locked. */
   async stop()                    {
-    const slot = await this.store.getSlot();
+    const slot = await this.getSlot();
     if (slot.locked || !slot.activeTimerId) return this.view();
     const timer = await this.store.getTimer(slot.activeTimerId);
     if (timer?.liveSession && timer.liveSession.pausedAt === null && timer.liveSession.endedAt === null) {
@@ -372,7 +374,7 @@ export class Device {
    *  that time fully elapsed, and earned time can't be discarded. Ignored while
    *  locked. */
   async reset()                    {
-    const slot = await this.store.getSlot();
+    const slot = await this.getSlot();
     if (slot.locked || !slot.activeTimerId) return this.view();
     const timer = await this.store.getTimer(slot.activeTimerId);
     if (timer?.liveSession) {
@@ -385,7 +387,7 @@ export class Device {
   /** Finish = bank the current run to history and clear it (the timer goes idle,
    *  ready for a fresh start). The explicit "this run is done, save it" action. */
   async finish()                    {
-    const slot = await this.store.getSlot();
+    const slot = await this.getSlot();
     if (slot.locked || !slot.activeTimerId) return this.view();
     const timer = await this.store.getTimer(slot.activeTimerId);
     if (timer?.liveSession) {
@@ -396,7 +398,7 @@ export class Device {
   }
 
   async lock(on          )                    {
-    const slot = await this.store.getSlot();
+    const slot = await this.getSlot();
     await this.store.setSlot({ ...slot, locked: on ?? !slot.locked });
     return this.view();
   }
@@ -404,7 +406,7 @@ export class Device {
   // ── Reading ────────────────────────────────────────────────────
 
   async view()                    {
-    const slot = await this.store.getSlot();
+    const slot = await this.getSlot();
     const card = slot.cardId ? await this.store.getCard(slot.cardId) : null;
     const timers = card ? await this.store.listTimers(card.id) : [];
     const timer = slot.activeTimerId ? timers.find(t => t.id === slot.activeTimerId) ?? null : null;
@@ -464,6 +466,16 @@ export class Device {
   }
 
   // ── internals ──────────────────────────────────────────────────
+
+  /** The slot, never stuck without a timer. Deleting a loaded card's only timer leaves
+   *  the slot with none, and one added or restored later must work at the next tap. */
+          async getSlot()                {
+    const slot = await this.store.getSlot();
+    if (!slot.cardId || slot.activeTimerId) return slot;
+    const timers = await this.store.listTimers(slot.cardId);
+    const last = (await this.store.getCard(slot.cardId))?.lastTimerId;
+    return { ...slot, activeTimerId: (timers.find(t => t.id === last) ?? timers[0])?.id ?? null };
+  }
 
   /** Pause (suspend) the slot's active timer if it's running — keeps it on the timer. */
           async suspendActive(slot                                                         )                {

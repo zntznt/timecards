@@ -443,6 +443,33 @@ await test("tags: one card per tag; move and unpair are explicit", async () => {
   await assert.rejects(dev.registerNfc(b.id, "  "), /empty/);
 });
 
+await test("a loaded card whose only timer was deleted works again once it has one", async () => {
+  const { dev, tick } = harness();
+  const card = await dev.createCard("Writing");
+  await dev.tap(card.id); tick(5_000);
+  const only = (await dev.listTimers(card.id))[0];
+  const gone = await dev.deleteTimer(only.id);
+  assert.equal(gone.timer, null, "nothing left to run");
+  assert.equal((await dev.tap(card.id)).state, "ready", "a card with no timers still only loads");
+  const added = await dev.addTimer(card.id, { name: "Deep" });
+  const v = await dev.tap(card.id);
+  assert.equal(v.timer?.id, added.id);
+  assert.equal(v.state, "running");
+  assert.equal((await dev.exportAll()).slot.activeTimerId, added.id, "a running timer is always the one on record");
+});
+
+await test("undoing the delete of a loaded card's only timer brings the tap back too", async () => {
+  const { dev } = harness();
+  const card = await dev.createCard("Writing");
+  await dev.slot(card.id);
+  const only = (await dev.listTimers(card.id))[0];
+  const now = await dev.deleteTimer(only.id);
+  // what the web app's Undo does: import the row, leaving the slot exactly as it is
+  await dev.importAll({ version: 1, exportedAt: 0, cards: [card], timers: [only], sessions: [],
+                        slot: { cardId: now.card!.id, activeTimerId: null, locked: false } });
+  assert.equal((await dev.press()).state, "running", "the button works as well");
+});
+
 await test("timerTotalMs splits history by timer", async () => {
   const { dev, tick } = harness();
   const card = await dev.createCard("Hobby");

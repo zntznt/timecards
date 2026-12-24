@@ -11,7 +11,8 @@
 const isObject = (v         )                               => typeof v === "object" && v !== null && !Array.isArray(v);
 const text        = v => typeof v === "string";
 const id        = v => typeof v === "string" && v !== "";
-const number        = v => Number.isFinite(v);
+// Past the biggest exact whole number, SQLite takes it but can't give it back: every total, and export, fails.
+const number        = v => Number.isFinite(v) && Math.abs(v          ) <= Number.MAX_SAFE_INTEGER;
 const mode        = v => v === "up" || v === "down";
 const maybe = (is       )        => v => v === undefined || v === null || is(v);
 

@@ -117,4 +117,17 @@ await test("a backup with one damaged record is refused, and says which", async 
   for (const [says, change] of bad) assert.throws(() => readBackup(but(file, change)), says);
 });
 
+await test("a number storage couldn't read back is refused; the biggest it can read is not", async () => {
+  const { file } = await used(), big = Number.MAX_SAFE_INTEGER, nanoseconds = 1782291900000 * 1e6;
+  const put: Array<[string, (f: any, n: number) => void]> = [["startedAt", (f, n) => { f.sessions[0].startedAt = n; }], ["endedAt", (f, n) => { f.sessions[0].endedAt = n; }],
+    ["pausedMs", (f, n) => { f.sessions[0].pausedMs = n; }], ["createdAt", (f, n) => { f.cards[0].createdAt = n; }], ["deadline", (f, n) => { f.cards[0].deadline = n; }],
+    ["targetMs", (f, n) => { f.timers[0].targetMs = n; }], ["order", (f, n) => { f.timers[0].order = n; }]];
+  for (const [field, set] of put) {
+    for (const n of [big + 1, -big - 1, nanoseconds]) assert.throws(() => readBackup(but(file, f => set(f, n))), new RegExp(`damaged \\(${field}\\)`));
+    const dev = new Device(new SqliteStore(":memory:"));
+    await dev.restore(readBackup(but(file, f => set(f, big))));
+    await dev.exportAll();                                  // throws if anything stored can't be read
+  }
+});
+
 console.log(`\n${passed} backup checks passed.`);

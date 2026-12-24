@@ -57,6 +57,7 @@ function notifyFinished(v: SlotView) {
  *  renderDevice ten times a second, and a live region containing the readout would
  *  interrupt the user ten times a second. Card, timer and the sub-line are enough. */
 let saidLast = "";
+let saved = { timer: "", say: "" };   // what Save just did: the screen looks the same after Discard
 function announce(s: string) {
   if (s === saidLast) return;
   saidLast = s;
@@ -165,15 +166,17 @@ export async function renderDevice(pre?: SlotView): Promise<SlotView> {
   elBigWord.textContent = v.state === "finished" ? "Repeat" : WORD[act];
   elBig.setAttribute("aria-label", `${elBigWord.textContent.toLowerCase()} ${v.timer.name}`);
 
-  // Save banks the run to history and Discard throws it away. Both need a run to act on.
-  elFinish.disabled = elReset.disabled = v.locked || !hasRun;
+  // Save banks the run to history and Discard throws it away. Both need a run to act on, and
+  // a finished round can't be thrown away: reset() saves it, which is not what Discard says.
+  elFinish.disabled = v.locked || !hasRun;
+  elReset.disabled = elFinish.disabled || v.state === "finished";
 
   if (v.state === "ready") elSub.textContent = "Tap the card to start";
   else if (v.state === "running") elSub.textContent = v.mode === "down" ? "Counting down" : "Counting up";
   else if (v.state === "paused") elSub.textContent = "Paused";
   else if (v.state === "finished") {
     // NOT "saved": a finished round is still only timer.liveSession and is absent from
-    // the card's total until an exit path banks it (repeat, Save or Discard).
+    // the card's total until an exit path banks it (repeat or Save).
     elSub.textContent = "Time's up. Tap to repeat, or save it";
     const key = v.timer.id + ":" + (v.timer.liveSession?.id ?? "");
     if (alarmedFor !== key) {
@@ -184,7 +187,8 @@ export async function renderDevice(pre?: SlotView): Promise<SlotView> {
       lastChimeAt = Date.now(); playAlarm(v.alarmStyle); // the tick re-renders while finished, so this re-begs
     }
   }
-  announce(`${v.card!.name}. ${v.timer.name}. ${elSub.textContent}`);
+  if (v.state !== "ready" || saved.timer !== v.timer.id) saved = { timer: "", say: "" };
+  announce(`${saved.say}${v.card!.name}. ${v.timer.name}. ${elSub.textContent}`);
   return v;
 }
 
@@ -285,7 +289,13 @@ elBig.onclick = async () => {
   // which DOES change the card's total
   if (wasFinished) await renderAll(); else markLive();
 };
-elFinish.onclick = async () => { sndBank(); await onScreen(() => dev.finish()); alarmedFor = null; await renderAll(); };
+elFinish.onclick = async () => {
+  sndBank();
+  const run = live.view, now = await onScreen(() => dev.finish());
+  alarmedFor = null;
+  if (run?.timer && now.timer?.id === run.timer.id) saved = { timer: run.timer.id, say: `Saved ${fmtDuration(run.elapsedMs)}. ` };
+  await renderAll();
+};
 elReset.onclick = async () => { sndClick(); await discardWithUndo(); alarmedFor = null; };
 elClear.onclick = async () => { sndEject(); await onScreen(() => dev.eject()); await renderAll(); };
 elLock.onclick = async () => { sndLatch(); await onScreen(() => dev.lock()); await renderDevice(); };

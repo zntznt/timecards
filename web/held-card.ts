@@ -1,7 +1,7 @@
 // A card held up to read: its record, its timers, and the form that edits them. It works
 // on any card, loaded or not, so looking after one never disturbs the one that is running.
 
-import { dev, live, isFrozen, renderAll } from "./state.ts";
+import { dev, inTurn, isFrozen, renderAll } from "./state.ts";
 import { $, el, button, isoDate, reducedMotion, replay, shortDur } from "./ui.ts";
 import { playAlarm, sndClick, sndDenied, sndFlip, sndTick } from "./sound.ts";
 import { art, rarityFor, starText, DEFAULT_COLOR } from "./card-face.ts";
@@ -119,7 +119,7 @@ function timerRow(card: Card, t: Timer, next: boolean, ms: number, now: number):
   radio.onchange = async () => {
     if (frozen()) return renderBack(card);
     sndTick();
-    await dev.setNextTimer(card.id, t.id);
+    await inTurn(() => dev.setNextTimer(card.id, t.id));
     await refresh();
   };
   const cfg = t.mode === "down" && t.targetMs ? fmtDuration(t.targetMs) : "stopwatch";
@@ -165,10 +165,12 @@ const UNIT = {
   s: { el: $<HTMLInputElement>("t-s"), max: 59 },
 } as const;
 const ALARMS: Array<[AlarmStyle, string]> = [["chime", "Chime"], ["blip", "Blip"], ["digital", "Digital"], ["bell", "Bell"], ["melody", "Melody"], ["silent", "Silent"]];
+// Which opening of the form this is, and which one is being saved, as in card-editor.ts.
+let opening = 0, saving = 0;
 let editing: Timer | null = null, launch = false, mode: TimerMode = "up", alarm: AlarmStyle = "chime";
 
 function openForm(t: Timer | null, launchOnSave: boolean) {
-  editing = t; launch = launchOnSave;
+  editing = t; launch = launchOnSave; opening++;
   $("form-title").textContent = t ? "Edit timer" : launch ? "Quick countdown" : "New timer";
   $("t-save").textContent = launch ? "Start" : "Save timer";
   elName.value = t?.name ?? "";
@@ -248,27 +250,35 @@ elForm.onsubmit = async (e) => {
   if (!heldId || frozen()) return;
   const id = heldId, name = elName.value.trim(), ms = readLength();
   if (mode === "down" && !ms) return nag("Set a length first");
+  if (saving === opening) return;
   const cfg = { mode, targetMs: mode === "down" ? ms : null, alarmStyle: alarm };
   sndClick();
+  const old = editing, quick = launch, mine = saving = opening;
+  const stillHere = () => mine === opening && heldId === id;
   try {
-    if (editing) await dev.configureTimer(editing.id, { ...cfg, name: name || undefined });
-    else {
+    await inTurn(async () => {
+      if (old) { await dev.configureTimer(old.id, { ...cfg, name: name || undefined }); return; }
       // Quick countdowns of a length used before reuse that timer, so the Quick card
       // doesn't fill up after four.
-      const same = launch && (await dev.listTimers(id)).find(t => t.mode === "down" && t.targetMs === ms);
+      const same = quick && (await dev.listTimers(id)).find(t => t.mode === "down" && t.targetMs === ms);
       const t = same || await dev.addTimer(id, { ...cfg, name });
-      if (same) await dev.configureTimer(same.id, { alarmStyle: alarm });
+      if (same) await dev.configureTimer(same.id, { alarmStyle: cfg.alarmStyle });
       // a new timer is what the next tap starts, unless that would interrupt a run
-      const running = live.view?.card?.id === id && live.view.state === "running";
-      if (!running) await dev.setNextTimer(id, t.id);
-    }
-  } catch (err) { return nag(err instanceof Error ? err.message : String(err)); }
-  if (launch) {
-    await closeHeld();
+      const v = await dev.view();
+      if (v.card?.id !== id || v.state !== "running") await dev.setNextTimer(id, t.id);
+    });
+  } catch (err) {
+    if (saving === mine) saving = 0;
+    if (stillHere()) nag(err instanceof Error ? err.message : String(err));
+    return;
+  }
+  if (quick) {
+    const start = stillHere();   // put down while this waited: it shouldn't take over later
+    if (start) await closeHeld();
     await renderAll();
-    flyTap(id, "click");
+    if (start) flyTap(id, "click");
     return;
   }
   await refresh();
-  closeForm();
+  if (stillHere()) closeForm();
 };

@@ -47,7 +47,7 @@ navigator.storage?.persisted?.().then(async (p) => {
 $("sb-export").onclick = async () => {
   sndClick();
   try {
-    const dump = await dev.exportAll();
+    const dump = await inTurn(() => dev.exportAll());
     const url = URL.createObjectURL(new Blob([JSON.stringify(dump, null, 2)], { type: "application/json" }));
     const a = document.createElement("a");
     a.href = url; a.download = `timecards-${isoDate(Date.now())}.json`;

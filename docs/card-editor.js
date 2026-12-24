@@ -1,29 +1,41 @@
 // The card editor: an index card pulled up from the desk.
 
-import { dev, renderAll } from "./state.js";
+import { dev, inTurn, renderAll } from "./state.js";
 import { $, isoDate, reducedMotion } from "./ui.js";
 import { sndSheet, sndTick } from "./sound.js";
 import { dealIn } from "./hand.js";
+import { rescueUndo } from "./undo.js";
                                                            
 
 const elCardEditor = $                   ("card-editor");
 
 // ── the index-card editors: pulled up from the desk, tossed away on close ──
 function openEditor(dlg                   ) { dlg.showModal(); sndSheet(1); }
+let closing = false;
 async function closeEditor(dlg                   ) {
-  const card = dlg.querySelector(".index-card")               ;
-  sndSheet(-1);
-  if (!reducedMotion()) {
-    card.classList.add("away");
-    await new Promise(r => setTimeout(r, 300));
-    card.classList.remove("away");
+  if (!dlg.open || closing) return;
+  closing = true;
+  try {
+    const card = dlg.querySelector(".index-card")               ;
+    sndSheet(-1);
+    if (!reducedMotion()) {
+      card.classList.add("away");
+      await new Promise(r => setTimeout(r, 300));
+      card.classList.remove("away");
+    }
+  } finally {
+    closing = false;
+    rescueUndo();
+    dlg.close();
   }
-  dlg.close();
 }
 // Esc = the same toss-away, not an instant vanish
 elCardEditor.addEventListener("cancel", (e) => { e.preventDefault(); closeEditor(elCardEditor); });
 
 let editingCardId                = null;
+// Which opening of the editor this is, and which one is being saved. A save can wait its turn
+// while the editor stays up: a second press must not save twice, nor close a later opening.
+let opening = 0, saving = 0;
 $("c-emblem-chips").addEventListener("click", (e) => {
   const b = (e.target               ).closest("button");
   if (b) { sndTick(); $                  ("c-emblem").value = b.textContent ?? ""; }
@@ -31,6 +43,7 @@ $("c-emblem-chips").addEventListener("click", (e) => {
 
 export function openCardEditor(card             ) {
   editingCardId = card?.id ?? null;
+  opening++;
   $("card-title").textContent = card ? "Edit card" : "New card";
   $                  ("c-name").value = card?.name ?? "";
   $                  ("c-category").value = card?.category ?? "";
@@ -66,17 +79,20 @@ $                 ("card-form").onsubmit = async (e) => {
   const dateStr = $                  ("c-deadline").value;
   const deadline = dateStr ? new Date(dateStr + "T00:00").getTime() : null;
   const deadlineKind = (elCardEditor.querySelector("input[name=dkind]:checked")                    ).value                ;
-  let fresh                = null;
-  if (editingCardId) {
-    await dev.renameCard(editingCardId, name);
-    await dev.configureCard(editingCardId, { category, color, deadline, deadlineKind, emblem, foil, texture });
-  } else {
+  if (saving === opening) return;
+  const id = editingCardId, mine = saving = opening;
+  const fresh = await inTurn(async () => {
+    if (id) {
+      await dev.renameCard(id, name);
+      await dev.configureCard(id, { category, color, deadline, deadlineKind, emblem, foil, texture });
+      return null;
+    }
     const c = await dev.createCard(name, { category: category ?? undefined, color,
       emblem: emblem ?? undefined, foil: foil ?? undefined, texture: texture ?? undefined });
     if (deadline) await dev.configureCard(c.id, { deadline, deadlineKind });
-    fresh = c.id;   // it joins the hand; only a tap loads or starts anything
-  }
-  await closeEditor(elCardEditor);
+    return c.id;   // it joins the hand; only a tap loads or starts anything
+  }).catch(err => { if (saving === mine) saving = 0; throw err; });
+  if (mine === opening) await closeEditor(elCardEditor);
   await renderAll();
   if (fresh) dealIn(fresh);
 };

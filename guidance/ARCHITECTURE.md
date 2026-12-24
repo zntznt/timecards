@@ -93,7 +93,8 @@ Design: `design/2026-12-24-tap-ui-design.md`.
 |-------------------|----------------------------------------------------------------------|
 | `app.ts`          | Entry. Wires the full repaint and starts it.                         |
 | `state.ts`        | Picks the store, owns the one `Device` and the last `SlotView`.      |
-| `tap.ts`          | `performTap()`: the only way to tap a card. Taps are queued.         |
+| `turn.ts`         | `inTurn()`: the queue every write waits in. Tested by `turn.test.ts`. |
+| `tap.ts`          | `performTap()`: the only way to tap a card.                          |
 | `motion.ts`       | Drag, flight, the pad's pull and contact.                            |
 | `physics.ts`      | Pure spring and contact maths. Tested by `physics.test.ts`.          |
 | `foil.ts`, `shader.ts` | Draws card art with one shared WebGL context, copied into each card's own canvas. |
@@ -105,7 +106,7 @@ Design: `design/2026-12-24-tap-ui-design.md`.
 | `held-card.ts`    | A card turned over: record, timers and the timer form.               |
 | `card-editor.ts`, `paper.ts`, `settings.ts`, `undo.ts`, `sound.ts`, `ui.ts` | What they say. |
 
-Five rules keep it honest:
+Six rules keep it honest:
 
 - **The core call happens at contact and never waits for an animation**, and the screen
   only ever renders a `SlotView`. An interrupted animation can't leave a wrong state.
@@ -114,7 +115,10 @@ Five rules keep it honest:
 - **The foil is an extra.** Without a real graphics chip, or after a lost context, the CSS
   foil in `app.css` shows instead. Nothing draws unless a light moved.
 - **Undo never runs two timers and never invents time.** Restored runs go through `thaw()`
-  in `undo.ts`, and restores wait their turn behind taps (`inTurn()` in `state.ts`).
-  A backup file goes through `Device.restore()`, which pauses its runs as of the backup
+  in `undo.ts`. A backup file goes through `Device.restore()`, which pauses its runs as of the backup
   and keeps the names and settings already here.
+- **One change at a time.** Anything that writes goes through `inTurn()` in `turn.ts`, or two
+  changes at once could both start from the old state and one would vanish. `turn.test.ts`
+  looks for writes that skip it. Read what a write depends on inside its turn: a wait can
+  outlast what was on screen. It covers one tab, not two.
 - **New ways to tap** (a phone's NFC, a USB reader) call `flyTap()` or `performTap()`.

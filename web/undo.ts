@@ -75,21 +75,26 @@ function thaw(run: Session, at: number, mayRun: boolean): Session {
 }
 
 export async function deleteCardWithUndo(c: Card) {
-  // snapshot BEFORE the delete — afterwards the rows are gone
-  const timers = await dev.listTimers(c.id);
-  const sessions = await dev.listSessions(c.id);
-  const before = await dev.view();
+  // snapshot BEFORE the delete — afterwards the rows are gone. Read the card again too: while
+  // this waited it may have changed, or gone, and an empty Undo would replace the good one.
+  const rows = await inTurn(async () => {
+    const card = await dev.getCard(c.id);
+    if (!card) return null;
+    const kept = { card, timers: await dev.listTimers(c.id), sessions: await dev.listSessions(c.id), before: await dev.view(), at: Date.now() };
+    await dev.deleteCard(c.id);
+    return kept;
+  });
+  if (!rows) return;
+  const { card, timers, sessions, before, at } = rows;
   const wasActive = before.card?.id === c.id ? before.timer?.id ?? null : null, wasLoaded = before.card?.id === c.id;
-  const at = Date.now();
-  await dev.deleteCard(c.id);
   await renderAll();
-  offerUndo(`Deleted "${c.name}"`, async () => {
+  offerUndo(`Deleted "${card.name}"`, async () => {
     // Put the card back in the machine only if it was there AND nothing has replaced it,
     // or undo would throw out a running card.
     const now = await dev.view();
     const reload = wasLoaded && !now.card;
     await putBack({
-      cards: [c], sessions,
+      cards: [card], sessions,
       timers: timers.map(t => t.liveSession ? { ...t, liveSession: thaw(t.liveSession, at, reload && t.id === wasActive) } : t),
       ...(reload && { slot: { cardId: c.id, activeTimerId: wasActive, locked: now.locked } }),
     }, now);
@@ -97,9 +102,16 @@ export async function deleteCardWithUndo(c: Card) {
 }
 
 /** `after` repaints whatever showed the timer, after the delete and again after an undo. */
-export async function deleteTimerWithUndo(t: Timer, after: () => Promise<void>) {
-  const wasNext = (await dev.getCard(t.cardId))?.lastTimerId === t.id;
-  await dev.deleteTimer(t.id);   // banks any in-progress run to history first
+export async function deleteTimerWithUndo(old: Timer, after: () => Promise<void>) {
+  const rows = await inTurn(async () => {
+    const t = (await dev.listTimers(old.cardId)).find(x => x.id === old.id);
+    if (!t) return null;           // deleted while this waited
+    const wasNext = (await dev.getCard(t.cardId))?.lastTimerId === t.id;
+    await dev.deleteTimer(t.id);   // banks any in-progress run to history first
+    return { t, wasNext };
+  });
+  if (!rows) return;
+  const { t, wasNext } = rows;
   await after();
   offerUndo(`Deleted timer "${t.name}"`, async () => {
     const card = await dev.getCard(t.cardId);

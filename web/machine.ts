@@ -1,7 +1,7 @@
 // The machine: screen, reader pad, big button, timer keys, lock, clear, and the tick.
 // It renders whatever SlotView the core returns; it never decides anything about time.
 
-import { dev, live, isLocked, renderAll, todayBanked } from "./state.ts";
+import { dev, inTurn, isLocked, live, renderAll, todayBanked } from "./state.ts";
 import { $, el, button, replay } from "./ui.ts";
 import { playAlarm, resumeAudio, sndBank, sndClick, sndDenied, sndDome, sndEject, sndLatch, sndTick } from "./sound.ts";
 import { art, emblemOf, DEFAULT_COLOR } from "./card-face.ts";
@@ -235,7 +235,7 @@ function timerKey(t: Timer, active: boolean): HTMLElement {
   const li = el("li", "tkey" + (active ? " active" : ""));
   const main = button("t-main", "", `switch to ${t.name}`, async () => {
     sndTick();
-    const v = await renderDevice(await dev.switchTimer(t.id));
+    const v = await renderDevice(await inTurn(() => dev.switchTimer(t.id)));
     if (v) markLive();
   });
   if (active) main.setAttribute("aria-current", "true");
@@ -262,14 +262,15 @@ function renderLauncher() {
   elTimerList.replaceChildren(key("▲", "Stopwatch", "up"), key("▼", "Countdown", "down"));
 }
 async function quickStart(mode: TimerMode) {
-  if (!await dev.getCard(QUICK_ID)) {
-    await dev.createCard("Quick", { id: QUICK_ID, emblem: "⚡", color: "#8a8577", category: "quick" });
-    await renderAll();
-  }
+  const isNew = await inTurn(async () => !await dev.getCard(QUICK_ID)
+    && dev.createCard("Quick", { id: QUICK_ID, emblem: "⚡", color: "#8a8577", category: "quick" }));
+  if (isNew) await renderAll();
   if (mode === "down") return openHeld(QUICK_ID, { form: "new", launch: true });   // it needs a length first
-  const sw = (await dev.listTimers(QUICK_ID)).find(t => t.mode === "up")
-    ?? await dev.addTimer(QUICK_ID, { name: "Stopwatch", mode: "up" });
-  await dev.setNextTimer(QUICK_ID, sw.id);
+  await inTurn(async () => {
+    const sw = (await dev.listTimers(QUICK_ID)).find(t => t.mode === "up")
+      ?? await dev.addTimer(QUICK_ID, { name: "Stopwatch", mode: "up" });
+    await dev.setNextTimer(QUICK_ID, sw.id);
+  });
   flyTap(QUICK_ID, "click");
 }
 
@@ -279,15 +280,15 @@ elBig.onclick = async () => {
   // ask for notification permission from a real press — never at load, and only once
   if (window.Notification?.permission === "default") Notification.requestPermission().catch(() => {});
   const wasFinished = live.view?.state === "finished";
-  await renderDevice(await dev.press());
+  await renderDevice(await inTurn(() => dev.press()));
   // a press only moves the screen, except that leaving `finished` banks the round,
   // which DOES change the card's total
   if (wasFinished) await renderAll(); else markLive();
 };
-elFinish.onclick = async () => { sndBank(); alarmedFor = null; await dev.finish(); await renderAll(); };
-elReset.onclick = async () => { sndClick(); alarmedFor = null; await discardWithUndo(); };
-elClear.onclick = async () => { sndEject(); await dev.eject(); await renderAll(); };
-elLock.onclick = async () => { sndLatch(); await dev.lock(); await renderDevice(); };
+elFinish.onclick = async () => { sndBank(); await inTurn(() => dev.finish()); alarmedFor = null; await renderAll(); };
+elReset.onclick = async () => { sndClick(); await discardWithUndo(); alarmedFor = null; };
+elClear.onclick = async () => { sndEject(); await inTurn(() => dev.eject()); await renderAll(); };
+elLock.onclick = async () => { sndLatch(); await inTurn(() => dev.lock()); await renderDevice(); };
 
 // ── the lock demands attention: poking a frozen control jolts the latch, flashes the
 // pad's bar and buzzes "no". Disabled controls don't fire clicks, so catch the attempt

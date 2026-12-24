@@ -107,6 +107,8 @@ await test("a backup with one damaged record is refused, and says which", async 
     [new RegExp(`timer ${run + 1} of 2 is damaged \\(liveSession\\)`), f => { delete f.timers[run].liveSession.startedAt; }],
     [/session 2 of 2 is damaged \(startedAt\)/, f => { f.sessions.push({ ...f.sessions[0], id: "x", startedAt: null }); }],
     [/session 2 of 2 is damaged \(endedAt\)/, f => { f.sessions.push({ ...f.sessions[0], id: "x", endedAt: "later" }); }],
+    [/session 1 of 1 is damaged \(endedAt\)/, f => { delete f.sessions[0].endedAt; }],
+    [/session 1 of 1 is damaged \(endedAt\)/, f => { f.sessions[0].endedAt = null; }],
     [/session 2 of 2 is damaged \(pausedMs\)/, f => { const { pausedMs, ...s } = f.sessions[0]; f.sessions.push({ ...s, id: "x" }); }],
     [/session 1 of 1 is damaged/, f => { f.cards = []; f.timers = []; delete f.sessions[0].startedAt; }],
     [/date/, f => { f.exportedAt = "yesterday"; }],

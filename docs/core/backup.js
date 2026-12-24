@@ -22,7 +22,7 @@ const SHAPES                                                 = {
     lastTimerId: maybe(text), deadline: maybe(number), deadlineKind: maybe(text), emblem: maybe(text), foil: maybe(text), texture: maybe(text) },
   timers: { id, cardId: id, name: text, mode, targetMs: maybe(number), order: maybe(number), alarmStyle: maybe(text),
     liveSession: maybe(v => !wrong(v, RUN)) },
-  sessions: RUN,
+  sessions: { ...RUN, endedAt: number },   // every version has saved one; without it, it counts until now, forever
 };
 
 /** What a file may leave out, as it would be if it hadn't. Absent, a time turns sums into NaN. */

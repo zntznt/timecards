@@ -838,7 +838,6 @@ const bothSavedAndLive = async (dev: Device) => {
 await test("a restore cut off at any write counts nothing twice once settled, and trying again finishes it", async () => {
   // this run was saved after four seconds elsewhere; here it went on, and was then paused, saved or left going
   for (const here of ["stop", "finish", "view"] as const) {
-    const total = here === "view" ? 4_000 : 64_000;
     await cutAtEachWrite(async () => {
       const h = harness(), card = await h.dev.createCard("Writing");
       await h.dev.tap(card.id); h.tick(4_000);
@@ -850,12 +849,13 @@ await test("a restore cut off at any write counts nothing twice once settled, an
     }, async ({ dev, card, act }, cut) => {
       await dev.settle();
       assert.equal(await bothSavedAndLive(dev), 0, `${here}, write ${cut}`);
-      const { sessions, timers } = asFile(await dev.exportAll());
-      assert.equal(sessions.length + timers.filter(t => t.liveSession).length, 1, "one run, in one place");
       assert.equal(await dev.settle(), false, "nothing more to do");
       await act();
-      assert.equal(await dev.totalMs(card.id), total, `${here}, write ${cut}, tried again`);
       assert.equal(await bothSavedAndLive(dev), 0);
+      const saved = await dev.totalMs(card.id), live = (await dev.view()).elapsedMs;
+      // one left going may be forgotten, so it is never added to history: it ends, or goes on beside it
+      if (here === "view") assert.ok(saved === 4_000 && (live === 0 || live === 60_000), `${saved} + ${live}`);
+      else assert.deepEqual([saved, live], [64_000, 0], `${here}, write ${cut}, tried again`);
     });
   }
 });
@@ -878,7 +878,7 @@ await test("settle: a timer delete cut off half-way keeps its time and leaves a 
     const [first] = await h.dev.listTimers(card.id);
     return { ...h, card, act: () => h.dev.deleteTimer(first.id) };
   }, async ({ dev, card }, cut) => {
-    await dev.settle();
+    assert.equal(await dev.settle(), cut > 1, `write ${cut}`);
     assert.equal(await dev.settle(), false, "nothing more to do");
     const v = await dev.view();
     assert.ok(v.timer, `write ${cut}: a timer is in`);
@@ -887,17 +887,41 @@ await test("settle: a timer delete cut off half-way keeps its time and leaves a 
   });
 });
 
-await test("settle: finishes a Save that was cut off, and keeps what was worked since", async () => {
+await test("settle: after a Save that was cut off, what ran on since is a run of its own: nothing lost, nothing twice", async () => {
+  for (const mode of ["up", "down"] as const) for (const after of ["running", "paused", "nothing", "finished"] as const) {
+    if (after === "finished" && mode === "up") continue;
+    const { dev, store, tick } = harness();
+    const card = await dev.createCard("Writing", mode === "down" ? { defaultMode: "down", defaultTargetMs: 100_000 } : {});
+    await dev.tap(card.id); tick(3_000); await dev.stop(); tick(7_000); await dev.press(); tick(61_000);
+    assert.equal(await dev.settle(), false, "a run in progress is fine as it is");
+    const run = (await dev.view()).timer!.liveSession!, before = await dev.view();
+    if (after === "nothing") await dev.stop();
+    await store.putSession(T.stop((await dev.view()).timer!.liveSession!, run.startedAt + 71_000));   // 64 s saved, the timer never cleared
+    if (after === "paused") { tick(20_000); await dev.stop(); tick(9_000); }
+    if (after === "running") tick(20_000);
+    if (after === "finished") tick(500_000);
+    const v = await dev.view(), since = after === "nothing" ? 0 : after === "finished" ? 36_000 : 20_000;
+    assert.equal(await dev.settle(), true, after);
+    assert.equal(await dev.settle(), false, "nothing more to do");
+    const w = await dev.view();
+    assert.equal(await dev.totalMs(card.id), 64_000, after);
+    assert.deepEqual([w.state, w.elapsedMs, w.remainingMs], after === "nothing" ? ["ready", 0, null] : [v.state, since, v.remainingMs], after);
+    if (since) { await dev.finish(); assert.equal(await dev.totalMs(card.id), 64_000 + since); }
+    assert.equal(before.timer?.id, w.timer?.id);
+  }
+});
+
+await test("restore: settles first, so a half-saved run loses nothing to an import", async () => {
   const { dev, store, tick } = harness();
-  const card = await dev.createCard("Writing");
-  await dev.tap(card.id); tick(10_000);
-  assert.equal(await dev.settle(), false, "a run in progress is fine as it is");
+  const card = await dev.createCard("Writing"), backup = asFile(await dev.exportAll());
+  await dev.tap(card.id); tick(64_000);
   const run = (await dev.view()).timer!.liveSession!;
-  await store.putSession({ ...run, endedAt: run.startedAt + 10_000 });   // saved, but the timer never cleared
-  tick(5_000); await dev.stop(); tick(90_000);
-  assert.equal(await dev.settle(), true);
-  assert.equal((await dev.view()).state, "ready");
-  assert.equal(await dev.totalMs(card.id), 15_000);
+  await store.putSession({ ...run, endedAt: run.startedAt + 64_000 });
+  tick(36_000); await dev.stop();
+  await dev.restore(backup);
+  assert.equal(await bothSavedAndLive(dev), 0);
+  await dev.slot(card.id); await dev.finish();
+  assert.equal(await dev.totalMs(card.id), 100_000);
 });
 
 await test("undo: a run a file saved meanwhile comes back with the time it had, closed and once", async () => {

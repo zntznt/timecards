@@ -65,7 +65,7 @@ $<HTMLInputElement>("sb-import").onchange = async (e) => {
   let started = false;
   try {
     const data = JSON.parse(await file.text());
-    started = true;
+    started = !!data;
     const counts = await inTurn(() => dev.restore(data));
     $("sb-status").textContent = `IMPORTED ${counts.cards} CARDS ・ ${counts.timers} TIMERS ・ ${counts.sessions} SESSIONS.`;
     await renderAll();

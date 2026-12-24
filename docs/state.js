@@ -40,12 +40,13 @@ export const isLocked = () => !!live.view?.locked;
 export const isFrozen = (cardId        ) => isLocked() && live.view?.card?.id === cardId;
 
 export const todayBanked = new Map                ();   // per-card banked ms since local midnight
-let bankedDay = "";                                      // the day that was worked out for
-/** True once, when midnight has passed since todayBanked was worked out. */
+let bankedDay = "", asked = 0;                           // the day that was worked out for
+/** True when midnight has passed since todayBanked was worked out: time to repaint. If that
+ *  fails it is true again half a minute later, so a storage hiccup can't leave it stale. */
 export function isNewDay(now        ) {
-  const day = dayKey(now), passed = bankedDay !== "" && bankedDay !== day;
-  if (passed) bankedDay = day;
-  return passed;
+  if (bankedDay === "" || bankedDay === dayKey(now) || Math.abs(now - asked) < 30_000) return false;
+  asked = now;
+  return true;
 }
 export const allBanked = new Map                ();     // per-card banked ms, all time
 

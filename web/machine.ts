@@ -348,7 +348,7 @@ document.addEventListener("keydown", (e) => {
 // open all day. Every action ends in renderDevice/renderAll, so the cache can only be
 // stale in one direction: running → finished, which is polled.
 setInterval(() => {
-  if (isNewDay(Date.now())) return void renderAll();   // a page left open overnight
+  if (isNewDay(Date.now())) renderAll().catch(e => console.error("repaint at midnight failed", e));   // left open overnight
   const s = live.view?.state;
   if (s === "running" || s === "finished") renderDevice();
 }, 100);

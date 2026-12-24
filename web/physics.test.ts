@@ -74,7 +74,8 @@ test("paper gives a little, then tears; pushing it back up never does", () => {
   assert.ok(!near.torn && !far.torn && tear(0, TEAR_AT).torn);
   assert.ok(0 < near.stretch && near.stretch < far.stretch && far.stretch < 0.1, "it stretches, but it is paper");
   assert.deepEqual(tear(0, -300), { torn: false, stretch: 0, lean: 0 });
-  assert.ok(tear(TEAR_AT, 40).torn, "sideways and down counts");
+  assert.ok(tear(TEAR_AT, 40).torn && tear(TEAR_AT, 0).torn && tear(-TEAR_AT, -20).torn, "sideways counts");
+  assert.ok(!tear(0, 49).torn && tear(0, 50, 50).torn && !tear(0, 40, 50).torn, "sooner where there is less room to pull");
   assert.ok(tear(60, 30).lean < 0 && tear(-60, 30).lean > 0, "the loose end leans to the hand");
   assert.ok(Math.abs(tear(5000, 5000).lean) <= 12);
 });

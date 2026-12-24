@@ -531,9 +531,9 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 @keyframes spool-in { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
 /* CUT: torn off (top edge gains the scallop too) and falls away — the gimmick's payoff.
    TORN: pulled off by its scissors line, and still in the hand. */
-html { overflow-x: hidden; }                 /* a torn sheet can be carried past the edge */
+html:has(.paper:is(.cut, .torn)) { overflow-x: hidden; }   /* a torn sheet can be carried past the edge */
 #paper-report { transform-origin: 50% 0; }
-#paper-report .p-end { cursor: grab; touch-action: none; }
+#paper-report .p-end { cursor: grab; touch-action: none; touch-action: pan-down; }   /* a swipe up still scrolls */
 #paper-report.torn .p-end { cursor: grabbing; }
 .paper:is(.cut, .torn) {
   -webkit-mask:

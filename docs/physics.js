@@ -51,9 +51,10 @@ export function touching(armed         , card       , hand              , pad   
 /** How far a sheet is pulled before it tears, in px. Higher resists more. */
 export const TEAR_AT = 90;
 /** Paper held at the mouth with its loose end pulled by dx, dy: a slight stretch, a lean
- *  towards the hand (degrees, turning about the mouth), and whether it has torn. */
-export function tear(dx        , dy        )                                                   {
-  if (dy <= 0) return { torn: false, stretch: 0, lean: 0 };
+ *  towards the hand (degrees, turning about the mouth), and whether it has torn. `at` is
+ *  shorter when there is little room left to pull. Pushing it up does nothing. */
+export function tear(dx        , dy        , at = TEAR_AT)                                                   {
+  if (-dy > Math.abs(dx)) return { torn: false, stretch: 0, lean: 0 };
   const far = Math.hypot(dx, dy);
-  return { torn: far >= TEAR_AT, stretch: 0.05 * Math.min(1, far / TEAR_AT), lean: Math.max(-12, Math.min(12, -dx * 0.08)) };
+  return { torn: far >= at, stretch: 0.05 * Math.min(1, far / at), lean: Math.max(-12, Math.min(12, -dx * 0.08)) };
 }

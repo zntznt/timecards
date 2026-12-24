@@ -12,18 +12,26 @@ const isObject = (v         )                               => typeof v === "obj
 const text        = v => typeof v === "string";
 const id        = v => typeof v === "string" && v !== "";
 const number        = v => Number.isFinite(v);
+const length        = v => number(v) && (v          ) >= 0;
 const mode        = v => v === "up" || v === "down";
 const maybe = (is       )        => v => v === undefined || v === null || is(v);
 
-const RUN        = { id, cardId: id, timerId: maybe(text), mode: maybe(mode), targetMs: maybe(number),
+const RUN        = { id, cardId: id, timerId: maybe(text), mode: maybe(mode), targetMs: maybe(length),
   startedAt: number, endedAt: maybe(number), pausedMs: number, pausedAt: maybe(number) };
 const SHAPES                                                 = {
   cards: { id, name: text, category: maybe(text), color: maybe(text), nfcUid: maybe(text), createdAt: maybe(number),
-    lastTimerId: maybe(text), deadline: maybe(number) },
-  timers: { id, cardId: id, name: text, mode, targetMs: maybe(number), order: maybe(number),
+    lastTimerId: maybe(text), deadline: maybe(number), deadlineKind: maybe(text), emblem: maybe(text), foil: maybe(text), texture: maybe(text) },
+  timers: { id, cardId: id, name: text, mode, targetMs: maybe(length), order: maybe(number), alarmStyle: maybe(text),
     liveSession: maybe(v => !wrong(v, RUN)) },
   sessions: RUN,
 };
+
+/** What a file may leave out, as it would be if it hadn't. Absent, a time turns sums into NaN. */
+const EMPTY_RUN = { timerId: null, mode: "up", targetMs: null, endedAt: null, pausedAt: null };
+const EMPTY_CARD = { category: null, color: null, nfcUid: null };
+function fill(row        , empty        ) {
+  for (const [k, v] of Object.entries(empty)) (row                           )[k] ??= v;
+}
 
 /** The first field that isn't what it should be, or null. */
 function wrong(v         , shape       )                {
@@ -39,23 +47,29 @@ export function readBackup(file        )                  {
   const no = new Error("this isn't a timecards backup");
   if (!isObject(data)) throw no;
   if (typeof data.version === "number" && data.version > 1) throw new Error("this backup was made by a newer version of timecards");
-  if (data.version !== undefined && data.version !== 1) throw no;
+  if (!maybe(v => v === 1)(data.version)) throw no;
 
   const kinds = Object.keys(SHAPES)                              ;
-  let records = 0, damaged = 0, first = "";
+  let records = 0, damaged = 0, where = "", field = "";
   for (const kind of kinds) {
     const rows = data[kind] ?? [];
     if (!Array.isArray(rows)) throw no;
     rows.forEach((row, i) => {
       records++;
-      const field = wrong(row, SHAPES[kind]);
-      if (field && !damaged++) first = `${kind.slice(0, -1)} ${i + 1} of ${rows.length} is damaged (${field})`;
+      const bad = wrong(row, SHAPES[kind]);
+      if (bad && !damaged++) { where = `${kind.slice(0, -1)} ${i + 1} of ${rows.length}`; field = bad; }
     });
   }
   // nothing in it fits: something else's file, unless it has everything an export has
   if (records === damaged && !(data.version === 1 && kinds.every(k => Array.isArray(data[k])))) throw no;
-  if (damaged) throw new Error(`in this backup, ${first}`);
+  if (damaged === 1) throw new Error(`in this backup, ${where} is damaged (${field})`);
+  if (damaged) throw new Error(`in this backup, ${damaged} of ${records} records are damaged; the first is ${where} (${field})`);
   if (!maybe(number)(data.exportedAt)) throw new Error("this backup's date is damaged");
   if (!maybe(v => isObject(v) && maybe(text)(v.cardId) && maybe(text)(v.activeTimerId))(data.slot)) throw new Error("this backup's machine is damaged");
-  return data                              ;
+
+  const backup = data                              ;
+  for (const c of backup.cards ?? []) fill(c, EMPTY_CARD);
+  for (const t of backup.timers ?? []) if (t.liveSession) fill(t.liveSession, EMPTY_RUN);
+  for (const s of backup.sessions ?? []) fill(s, EMPTY_RUN);
+  return backup;
 }

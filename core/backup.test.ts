@@ -1,6 +1,10 @@
 // Self-check for reading a backup file: `node core/backup.test.ts`.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { readBackup } from "./backup.ts";
 import { Device } from "./device.ts";
 import { SqliteStore } from "./sqlite-store.ts";
@@ -42,6 +46,37 @@ await test("what older versions wrote, and what a hand has trimmed, still reads"
   for (const [what, change] of fine) assert.doesNotThrow(() => readBackup((what.includes("editor") ? "\uFEFF" : "") + but(file, change)), what);
 });
 
+await test("fields a file leaves out are filled in, so no total can become NaN", async () => {
+  const { file } = await used();
+  const text = but(file, f => {
+    for (const s of [...f.sessions, ...f.timers.map((t: any) => t.liveSession).filter(Boolean)]) for (const k of ["pausedAt", "targetMs", "timerId", "mode"]) delete s[k];
+    for (const c of f.cards) for (const k of ["category", "color", "nfcUid"]) delete c[k];
+    f.version = null;
+  });
+  const dev = new Device(new SqliteStore(":memory:"), () => 5_000_000);
+  await dev.restore(readBackup(text));
+  assert.equal(await dev.totalMs("writing"), 60_000);
+  assert.equal((await dev.view()).elapsedMs, 5_000);
+});
+
+await test("the command line checks the file too, and leaves everything as it was", async () => {
+  const home = mkdtempSync(join(tmpdir(), "timecards-backup-")), cli = new URL("../cli/timecards.ts", import.meta.url).pathname;
+  const run = (...args: string[]) => spawnSync(process.execPath, [...process.execArgv, cli, ...args], { env: { ...process.env, HOME: home }, encoding: "utf8" });
+  try {
+    run("new", "Mine");
+    const before = run("cards", "--json").stdout, { file } = await used(), path = join(home, "f.json");
+    for (const text of ['{"sessions":[{"id":"a","user":"bob"}]}', but(file, f => { delete f.sessions[0].startedAt; })]) {
+      writeFileSync(path, text);
+      const r = run("import", path, "--json");
+      assert.equal(r.status, 1);
+      assert.match(JSON.parse(r.stdout).error, /isn't a timecards backup|damaged/);
+      assert.equal(run("cards", "--json").stdout, before);
+    }
+    writeFileSync(path, JSON.stringify(file));
+    assert.deepEqual(JSON.parse(run("import", path, "--json").stdout), { cards: 2, timers: 2, sessions: 1 });
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 await test("a file that isn't a backup is refused", async () => {
   for (const text of ["", "hello", "null", "42", "[]", "[1,2]", "{}", '{"cards":[]}', '{"name":"x","items":[1,2]}', '{"version":1,"cards":{"a":1}}',
     '{"version":1,"cards":[{"suit":"hearts","rank":7}]}', '{"sessions":[{"id":"a","user":"bob"}]}', '{"version":"2.1","cards":[],"timers":[],"sessions":[]}'])
@@ -49,6 +84,7 @@ await test("a file that isn't a backup is refused", async () => {
   const { file } = await used();
   assert.throws(() => readBackup(JSON.stringify(file).slice(0, 400)), /isn't a timecards backup, or it was cut short/);
   assert.throws(() => readBackup(but(file, f => { f.version = 2; })), /newer version/);
+  assert.throws(() => readBackup(JSON.stringify(file).replace(/"startedAt":\d+/, '"startedAt":1e999')), /damaged/, "too big to be a number");
 });
 
 await test("a backup with one damaged record is refused, and says which", async () => {
@@ -58,6 +94,10 @@ await test("a backup with one damaged record is refused, and says which", async 
     [/card 2 of 2 is damaged \(id\)/, f => { delete f.cards[1].id; }],
     [/card 1 of 2 is damaged \(name\)/, f => { delete f.cards[0].name; }],
     [/card 1 of 2 is damaged/, f => { f.cards[0] = null; }],
+    [/card 1 of 2 is damaged \(emblem\)/, f => { f.cards[0].emblem = 5; }],
+    [/card 1 of 2 is damaged \(id\)/, f => { f.cards[0].id = ""; }],
+    [/timer 1 of 2 is damaged \(targetMs\)/, f => { f.timers[0].targetMs = -5; }],
+    [/2 of 5 records are damaged; the first is card 2 of 2 \(name\)/, f => { f.cards[1].name = 7; f.sessions[0].startedAt = null; }],
     [/timer 1 of 2 is damaged \(cardId\)/, f => { delete f.timers[0].cardId; }],
     [/timer 2 of 2 is damaged \(mode\)/, f => { f.timers[1].mode = "sideways"; }],
     [new RegExp(`timer ${run + 1} of 2 is damaged \\(liveSession\\)`), f => { delete f.timers[run].liveSession.startedAt; }],

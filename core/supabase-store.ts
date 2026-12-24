@@ -95,11 +95,20 @@ export class SupabaseStore implements Storage {
 
   // ── Sessions ──────────────────────────────────────────────────
   async putSession(s: Session) { this.check(await this.sb.from("sessions").upsert(this.sessionRow(s))); }
+  /** Supabase answers with 1,000 rows at most (a project can change that) and doesn't say
+   *  when it left some out, so keep asking until the total it reports is here. */
   async listSessions(cardId?: string) {
-    let q = this.sb.from("sessions").select("*").order("started_at");
-    if (cardId) q = q.eq("card_id", cardId);
-    const d = this.check(await q) ?? [];
-    return d.map((r: any) => this.toSession(r));
+    const rows: any[] = [];
+    for (let total = 1; rows.length < total;) {
+      let q = this.sb.from("sessions").select("*", { count: "exact" }).order("started_at").order("id");
+      if (cardId) q = q.eq("card_id", cardId);
+      const res = await q.range(rows.length, rows.length + 999);
+      const page: any[] = this.check(res) ?? [];
+      if (!page.length) break;
+      rows.push(...page);
+      total = res.count ?? Infinity;   // no total: go on until a page is empty
+    }
+    return rows.map(r => this.toSession(r));
   }
 
   // ── Slot (single row, id = 0) ─────────────────────────────────

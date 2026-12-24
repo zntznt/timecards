@@ -10,7 +10,9 @@ import { SupabaseStore } from "./supabase-store.ts";
 import { Device } from "./device.ts";
 
 // ── a tiny fake of supabase-js: from(table).select/insert/update/upsert/delete ──
-// Supports .eq().order().maybeSingle() chaining and returns { data, error }.
+// Supports .eq().order().range().maybeSingle() chaining and returns { data, error, count }.
+// Like the real API, a select returns at most `maxRows` rows and says nothing about the rest.
+let maxRows = 1000, counts = true;
 class FakeTable {
   rows: any[] = [];
   pk: string;
@@ -18,13 +20,16 @@ class FakeTable {
 }
 class Query {
   private filters: Array<[string, any]> = [];
-  private orderBy: string | null = null;
+  private orderBy: string[] = [];
+  private from = 0;
+  private to = Infinity;
   private table: FakeTable;
   private op: string;
   private payload: any;
   constructor(table: FakeTable, op: string, payload?: any) { this.table = table; this.op = op; this.payload = payload; }
   eq(col: string, val: any) { this.filters.push([col, val]); return this; }
-  order(col: string) { this.orderBy = col; return this; }
+  order(col: string) { this.orderBy.push(col); return this; }
+  range(from: number, to: number) { this.from = from; this.to = to; return this; }
   private match(r: any) { return this.filters.every(([c, v]) => r[c] === v); }
 
   private run() {
@@ -50,8 +55,13 @@ class Query {
     }
     // select
     let rows = t.rows.filter(r => this.match(r));
-    if (this.orderBy) rows = [...rows].sort((a, b) => (a[this.orderBy!] > b[this.orderBy!] ? 1 : -1));
-    return { data: rows.map(r => ({ ...r })), error: null };
+    const by = this.orderBy;
+    if (this.from > 0) rows.reverse();                   // rows that tie come back in any order
+    rows = [...rows].sort((a, b) => { const k = by.find(c => a[c] !== b[c]); return !k ? 0 : a[k] > b[k] ? 1 : -1; });
+    const count = this.payload?.count === "exact" && counts ? rows.length : null;
+    // asking past the end is an error once the total is known
+    if (count !== null && this.from > 0 && this.from >= count) return { data: null, error: { message: "Requested range not satisfiable", code: "PGRST103" }, count };
+    return { data: rows.slice(this.from, Math.min(this.to + 1, this.from + maxRows)).map(r => ({ ...r })), error: null, count };
   }
   // thenable so `await query` resolves like supabase-js
   then(resolve: any) { resolve(this.run()); }
@@ -68,7 +78,7 @@ class FakeClient {
   from(name: string) {
     const t = this.tables[name];
     return {
-      select: (_c?: string) => new Query(t, "select"),
+      select: (_c?: string, opts?: any) => new Query(t, "select", opts),
       insert: (row: any) => new Query(t, "insert", row),
       upsert: (row: any) => new Query(t, "upsert", row),
       update: (row: any) => new Query(t, "update", row),
@@ -113,6 +123,34 @@ await test("full Device flow works through SupabaseStore", async () => {
   await dev.switchTimer((await dev.listTimers(card.id))[0].id);
   assert.equal((await dev.view()).state, "paused");    // stopwatch suspended, not lost
   assert.equal((await dev.listTimers(card.id)).length, 2);
+});
+
+await test("a history longer than one response comes back whole", async () => {
+  const session = (i: number): Session => ({ id: `s${(i * 4001) % 99_991}`, cardId: i % 2 ? "a" : "b", timerId: "t", mode: "up",
+    targetMs: null, startedAt: Math.floor(i / 3), endedAt: Math.floor(i / 3) + 1, pausedMs: 0, pausedAt: null });   // three share each start
+  for (const [cap, sizes] of [[1000, [0, 1, 999, 1000, 1001, 2000, 2501]], [400, [399, 400, 401, 1000, 1001]]] as const) {
+    maxRows = cap;                                       // a project can set its own limit
+    for (const size of sizes) {
+      const client = new FakeClient(), store = new SupabaseStore(client);
+      client.tables.sessions.rows = Array.from({ length: size }, (_, i) => (store as any).sessionRow(session((i * 7919) % size)));
+      const all = await store.listSessions();
+      assert.equal(all.length, size, `${size} saved, limit ${cap}`);
+      assert.equal(new Set(all.map(s => s.id)).size, size, "none twice");
+      assert.ok(all.every((s, i) => !i || all[i - 1].startedAt <= s.startedAt), "oldest first");
+      assert.equal((await store.listSessions("a")).length, Math.floor(size / 2));
+    }
+  }
+  maxRows = 1000;
+  const client = new FakeClient(), store = new SupabaseStore(client);
+  client.tables.sessions.rows = Array.from({ length: 2000 }, (_, i) => (store as any).sessionRow(session(i)));
+  counts = false;
+  assert.equal((await store.listSessions()).length, 2000, "even if the total is missing");
+  counts = true;
+});
+
+await test("a history that fails to load is an error, not an empty one", async () => {
+  const down: any = { select: () => down, order: () => down, range: async () => ({ data: null, error: { message: "down" }, count: null }) };
+  await assert.rejects(() => new SupabaseStore({ from: () => down }).listSessions(), /supabase: down/);
 });
 
 console.log(`\n${passed} supabase-store checks passed.`);

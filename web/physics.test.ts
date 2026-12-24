@@ -1,7 +1,7 @@
 // Runnable self-check for the motion maths: `node web/physics.test.ts`.
 
 import assert from "node:assert/strict";
-import { springStep, padContact, pull, drawn, touching } from "./physics.ts";
+import { springStep, padContact, pull, drawn, tear, TEAR_AT, touching } from "./physics.ts";
 import type { Spring } from "./physics.ts";
 
 let passed = 0;
@@ -67,6 +67,16 @@ test("a card held still anywhere around the pad never taps twice", () => {
 
 test("leaving the pad and coming back taps again", () => {
   for (const pad of PADS) assert.equal(hold(pad, [[0, 0, 0.6], [0, pad.h * 2.6, 0.5], [0, 0, 0.6]]), 2, `${pad.w}x${pad.h}`);
+});
+
+test("paper gives a little, then tears; pushing it back up never does", () => {
+  const near = tear(0, 20), far = tear(0, TEAR_AT - 1);
+  assert.ok(!near.torn && !far.torn && tear(0, TEAR_AT).torn);
+  assert.ok(0 < near.stretch && near.stretch < far.stretch && far.stretch < 0.1, "it stretches, but it is paper");
+  assert.deepEqual(tear(0, -300), { torn: false, stretch: 0, lean: 0 });
+  assert.ok(tear(TEAR_AT, 40).torn, "sideways and down counts");
+  assert.ok(tear(60, 30).lean < 0 && tear(-60, 30).lean > 0, "the loose end leans to the hand");
+  assert.ok(Math.abs(tear(5000, 5000).lean) <= 12);
 });
 
 console.log(`\n${passed} physics checks passed.`);

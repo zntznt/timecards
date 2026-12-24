@@ -468,9 +468,8 @@ export class Device {
     const ended = new Set([...here.keys(), ...(data.sessions ?? []).map(s => s.id)]);
     // The file may have saved a run earlier than it was saved, paused or rang here: keep the
     // longer time. Not for one still running, which may just have been forgotten.
-    for (const c of await this.store.listCards())
-      for (const { liveSession: run } of await this.store.listTimers(c.id))
-        if (run && !here.has(run.id) && T.runState(run, now) !== "running") here.set(run.id, T.stop(run, now));
+    for (const run of await this.liveRuns())
+      if (!here.has(run.id) && T.runState(run, now) !== "running") here.set(run.id, T.stop(run, now));
     const longer = (s         ) => { const own = here.get(s.id); return own && T.elapsed(own, now) > T.elapsed(s, now) ? own : s; };
     for (const c of data.cards ?? []) {
       // upsert: create if absent, else update.
@@ -481,11 +480,27 @@ export class Device {
     for (const t of data.timers ?? []) {
       const own = (await this.store.getTimer(t.id))?.liveSession;
       const keep = own && !ended.has(own.id) && !T.wentFurther(t.liveSession, own, this.now());
-      await this.store.putTimer(keep ? { ...t, liveSession: own } : t);
+      const liveSession = keep ? own : t.liveSession && ended.has(t.liveSession.id) ? null : t.liveSession;
+      await this.store.putTimer({ ...t, liveSession });
     }
     if (data.slot) await this.store.setSlot(data.slot);
     await this.settleRuns(ended);
     return { cards: data.cards?.length ?? 0, timers: data.timers?.length ?? 0, sessions: data.sessions?.length ?? 0 };
+  }
+
+  /** Put right what a change cut off half-way can leave: a run both in history and still on
+   *  its timer, which would count twice, or a machine still set to a deleted timer. History is
+   *  written first, so nothing is missing. True if there was anything to do. Safe to repeat. */
+  async settle()                   {
+    const now = this.now(), saved = new Map((await this.store.listSessions()).map(s => [s.id, s]));
+    const twice = (await this.liveRuns()).filter(run => saved.has(run.id));
+    // worked on since: keep the longer time, unless it still runs and may just be forgotten
+    for (const run of twice)
+      if (T.runState(run, now) !== "running" && T.elapsed(run, now) > T.elapsed(saved.get(run.id) , now)) await this.store.putSession(T.stop(run, now));
+    if (twice.length) await this.settleRuns(new Set(saved.keys()));
+    const slot = await this.store.getSlot(), gone = !!slot.activeTimerId && !await this.store.getTimer(slot.activeTimerId);
+    if (gone) await this.store.setSlot({ ...slot, activeTimerId: null });   // getSlot() finds the card's next one
+    return twice.length > 0 || gone;
   }
 
   // ── internals ──────────────────────────────────────────────────
@@ -507,6 +522,11 @@ export class Device {
     if (timer?.liveSession && timer.liveSession.pausedAt === null && timer.liveSession.endedAt === null) {
       await this.store.putTimer({ ...timer, liveSession: T.pause(timer.liveSession, this.now()) });
     }
+  }
+
+          async liveRuns()                     {
+    const timers = await Promise.all((await this.store.listCards()).map(c => this.store.listTimers(c.id)));
+    return timers.flat().flatMap(t => t.liveSession ?? []);
   }
 
           async finalize(session         )                {

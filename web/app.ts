@@ -1,7 +1,7 @@
 // Web app entry: starts the machine and paints it. The parts live in their own modules;
 // all timing and card rules live in ../core.
 
-import { dev, live, refreshBanked, renderAll, setRenderAll } from "./state.ts";
+import { dev, inTurn, live, refreshBanked, renderAll, setRenderAll } from "./state.ts";
 import { art, forgetInk } from "./card-face.ts";
 import { startFoil } from "./foil.ts";
 import { resumeTilt } from "./tilt.ts";
@@ -28,7 +28,11 @@ setRenderAll(async () => {
 // (A finger only counts as a gesture once it lifts.)
 for (const type of ["pointerdown", "pointerup", "keydown"]) document.addEventListener(type, wakeAudio, { capture: true });
 
-try { await renderAll(); }
+try {
+  await renderAll();
+  // closing the page in the middle of a change can leave it half done
+  if (await inTurn(() => dev.settle())) await renderAll();
+}
 catch (e) { console.error("timecards: storage unavailable", e); showStorageFailure(); }
 
 // emblems are centred by measuring their ink, which is wrong until the webfont is here

@@ -4,6 +4,7 @@ import { Device } from "./core/device.js";
 import { IdbStore } from "./idb-store.js";
 import { SupabaseStore } from "./core/supabase-store.js";
 import { elapsed } from "./core/timer.js";
+import { countsToday, dayKey } from "./core/stats.js";
 import { pressInTurn } from "./turn.js";
                                                                    
 
@@ -39,18 +40,25 @@ export const isLocked = () => !!live.view?.locked;
 export const isFrozen = (cardId        ) => isLocked() && live.view?.card?.id === cardId;
 
 export const todayBanked = new Map                ();   // per-card banked ms since local midnight
+let bankedDay = "";                                      // the day that was worked out for
+/** True once, when midnight has passed since todayBanked was worked out. */
+export function isNewDay(now        ) {
+  const day = dayKey(now), passed = bankedDay !== "" && bankedDay !== day;
+  if (passed) bankedDay = day;
+  return passed;
+}
 export const allBanked = new Map                ();     // per-card banked ms, all time
 
 /** Per-card banked totals, recomputed from one sessions list. The screen reads these, so
  *  this must run BEFORE renderDevice — otherwise the first paint shows TODAY 00:00 on a
  *  card with hours on it, and TODAY visibly drops for a moment after Save. */
 export function refreshBanked(sessions           , now        ) {
-  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
+  bankedDay = dayKey(now);
   todayBanked.clear(); allBanked.clear();
   for (const sn of sessions) {
     const ms = elapsed(sn, now);
     allBanked.set(sn.cardId, (allBanked.get(sn.cardId) ?? 0) + ms);
-    if (sn.startedAt >= dayStart.getTime()) {
+    if (countsToday(sn, now)) {
       todayBanked.set(sn.cardId, (todayBanked.get(sn.cardId) ?? 0) + ms);
     }
   }

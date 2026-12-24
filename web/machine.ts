@@ -1,7 +1,7 @@
 // The machine: screen, reader pad, big button, timer keys, lock, clear, and the tick.
 // It renders whatever SlotView the core returns; it never decides anything about time.
 
-import { dev, inTurn, isLocked, live, onScreen, renderAll, todayBanked } from "./state.ts";
+import { dev, inTurn, isLocked, isNewDay, live, onScreen, renderAll, todayBanked } from "./state.ts";
 import { $, el, button, replay } from "./ui.ts";
 import { playAlarm, resumeAudio, sndBank, sndClick, sndDenied, sndDome, sndEject, sndLatch, sndTick } from "./sound.ts";
 import { art, emblemOf, DEFAULT_COLOR } from "./card-face.ts";
@@ -11,6 +11,7 @@ import { flyTap } from "./motion.ts";
 import { isPaperOut } from "./paper.ts";
 import { discardWithUndo, withdrawStale } from "./undo.ts";
 import { fmtDuration } from "../core/format.ts";
+import { countsToday } from "../core/stats.ts";
 import { bigButtonAction, elapsed } from "../core/timer.ts";
 import { MAX_TIMERS } from "../core/types.ts";
 import type { SlotView, Session, Timer, TimerMode } from "../core/types.ts";
@@ -119,7 +120,8 @@ export async function renderDevice(pre?: SlotView): Promise<SlotView> {
   const hasRun = v.state === "running" || v.state === "paused" || v.state === "finished";
   if (v.card) {
     elDevice.style.setProperty("--card-accent", v.card.color || DEFAULT_COLOR);
-    elToday.textContent = `Today ${fmtDuration((todayBanked.get(v.card.id) ?? 0) + (hasRun ? v.elapsedMs : 0))}`;
+    const run = hasRun && countsToday(v.timer!.liveSession!, Date.now()) ? v.elapsedMs : 0;
+    elToday.textContent = `Today ${fmtDuration((todayBanked.get(v.card.id) ?? 0) + run)}`;
   } else {
     elDevice.style.removeProperty("--card-accent");
     elToday.textContent = "";
@@ -346,6 +348,7 @@ document.addEventListener("keydown", (e) => {
 // open all day. Every action ends in renderDevice/renderAll, so the cache can only be
 // stale in one direction: running → finished, which is polled.
 setInterval(() => {
+  if (isNewDay(Date.now())) return void renderAll();   // a page left open overnight
   const s = live.view?.state;
   if (s === "running" || s === "finished") renderDevice();
 }, 100);

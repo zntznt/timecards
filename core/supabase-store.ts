@@ -96,19 +96,21 @@ export class SupabaseStore implements Storage {
   // ── Sessions ──────────────────────────────────────────────────
   async putSession(s: Session) { this.check(await this.sb.from("sessions").upsert(this.sessionRow(s))); }
   /** Supabase answers with 1,000 rows at most (a project can change that) and doesn't say
-   *  when it left some out, so keep asking until the total it reports is here. */
+   *  when it left some out, so keep asking for what comes after the last id. Counting rows
+   *  instead would skip or repeat some when another device changes the history meanwhile. */
   async listSessions(cardId?: string) {
     const rows: any[] = [];
-    for (let total = 1; rows.length < total;) {
-      let q = this.sb.from("sessions").select("*", { count: "exact" }).order("started_at").order("id");
+    for (let left = 1; left > 0;) {
+      let q = this.sb.from("sessions").select("*", { count: "exact" }).order("id").limit(1000);
       if (cardId) q = q.eq("card_id", cardId);
-      const res = await q.range(rows.length, rows.length + 999);
+      if (rows.length) q = q.gt("id", rows[rows.length - 1].id);
+      const res = await q;
       const page: any[] = this.check(res) ?? [];
-      if (!page.length) break;
       rows.push(...page);
-      total = res.count ?? Infinity;   // no total: go on until a page is empty
+      left = page.length && (res.count ?? Infinity) - page.length;   // no total: go on until a page is empty
     }
-    return rows.map(r => this.toSession(r));
+    // oldest first; those that started together stay in id order
+    return rows.map(r => this.toSession(r)).sort((a, b) => a.startedAt - b.startedAt);
   }
 
   // ── Slot (single row, id = 0) ─────────────────────────────────

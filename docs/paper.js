@@ -117,7 +117,8 @@ function pdRow(label        , value        )              {
 }
 function showPdPage(n        ) {
   pdPage = Math.max(1, Math.min(pdPageEls.length, n));
-  elJump.value = [...pdMonths].findLast(([, at]) => at <= pdPage)?.[0] ?? "";
+  // the month at the top of the page, unless the one just picked begins further down it
+  if (pdMonths.get(elJump.value) !== pdPage) elJump.value = pdPageEls[pdPage - 1]?.querySelector(".pd-day")?.textContent?.slice(0, 7) ?? "";
   const host = $("pd-pages"); host.innerHTML = "";
   if (pdPageEls[pdPage - 1]) host.appendChild(pdPageEls[pdPage - 1]);
   $("pd-pgno").textContent = String(pdPage);

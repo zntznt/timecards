@@ -57,6 +57,7 @@ async function printPaper(kind           ) {
     // printBusy stuck true blocks every print key — including SETUP, the only way
     // back to the sync settings that may have caused it.
     console.error("print failed", e);
+    say(`${NAMES[kind]} couldn't be printed`);
     printBusy = false;
     elPrinter.classList.remove("printing", "paper-is-out");
     return;
@@ -128,16 +129,15 @@ function showPdPage(n        ) {
   if (pdPageEls[pdPage - 1]) host.appendChild(pdPageEls[pdPage - 1]);
   $("pd-pgno").textContent = String(pdPage);
   $("pd-pgtotal").textContent = String(pdPageEls.length);
-  ($("pd-prev")                     ).disabled = pdPage === 1;
-  ($("pd-next")                     ).disabled = pdPage === pdPageEls.length;
+  // aria-disabled, not disabled: switching off the button in use leaves the keyboard nowhere
+  $("pd-prev").setAttribute("aria-disabled", String(pdPage === 1));
+  $("pd-next").setAttribute("aria-disabled", String(pdPage === pdPageEls.length));
 }
 function turnPage(by        ) {
+  if (!pdPageEls[pdPage - 1 + by]) return;
   sndTick();
   showPdPage(pdPage + by);
   say(page());
-  // the last page switches Next off, which would leave the keyboard nowhere
-  const keys = [$                   ("pd-prev"), $                   ("pd-next")];
-  if (keys[by > 0 ? 1 : 0].disabled) keys[by > 0 ? 0 : 1].focus();
 }
 $("pd-prev").onclick = () => turnPage(-1);
 $("pd-next").onclick = () => turnPage(1);

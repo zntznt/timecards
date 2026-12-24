@@ -22,6 +22,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { Device, slugify } from "../core/device.ts";
+import { readBackup } from "../core/backup.ts";
 import { SqliteStore } from "../core/sqlite-store.ts";
 import { fmtDuration } from "../core/format.ts";
 import { MAX_TIMERS } from "../core/types.ts";
@@ -428,8 +429,7 @@ try {
     case "import": {
       const file = argv[0];
       if (!file) die(`usage: timecards import <file.json>`);
-      const data = JSON.parse(readFileSync(file, "utf8"));
-      const counts = await dev.restore(data);
+      const counts = await dev.restore(readBackup(readFileSync(file, "utf8")));
       out(`imported ${counts.cards} cards, ${counts.timers} timers, ${counts.sessions} sessions`, counts);
       break;
     }

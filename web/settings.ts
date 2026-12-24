@@ -2,6 +2,7 @@
 
 import { dev, inTurn, renderAll } from "./state.ts";
 import { $, isoDate } from "./ui.ts";
+import { readBackup } from "../core/backup.ts";
 import { sndClick } from "./sound.ts";
 import { canTilt, isTilting, startTilt, stopTilt } from "./tilt.ts";
 
@@ -64,15 +65,17 @@ $<HTMLInputElement>("sb-import").onchange = async (e) => {
   if (!file) return;
   let started = false;
   try {
-    const data = JSON.parse(await file.text());
-    started = !!data;
+    const data = readBackup(await file.text());
+    started = true;
     const counts = await inTurn(() => dev.restore(data));
-    $("sb-status").textContent = `IMPORTED ${counts.cards} CARDS ・ ${counts.timers} TIMERS ・ ${counts.sessions} SESSIONS.`;
+    $("sb-status").textContent = counts.cards + counts.timers + counts.sessions
+      ? `IMPORTED ${counts.cards} CARDS ・ ${counts.timers} TIMERS ・ ${counts.sessions} SESSIONS.`
+      : "THAT BACKUP IS EMPTY: NO CARDS, TIMERS OR SESSIONS TO IMPORT.";
     await renderAll();
   } catch (err) {
     // never an alert() — the message belongs on the paper the user is reading
     $("sb-status").textContent = "IMPORT FAILED — " + (err instanceof Error ? err.message : String(err))
-      + (started ? ". SOME OF IT MAY BE IN. IMPORT IT AGAIN TO FINISH." : "");
+      + (started ? ". SOME OF IT MAY BE IN. IMPORT IT AGAIN TO FINISH." : ". NOTHING WAS CHANGED.");
     // show what did arrive, with no run counted twice; if storage is gone, there is nothing to add
     if (started) await inTurn(() => dev.settle()).then(renderAll).catch(() => {});
   } finally {

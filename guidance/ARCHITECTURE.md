@@ -115,5 +115,6 @@ Five rules keep it honest:
   foil in `app.css` shows instead. Nothing draws unless a light moved.
 - **Undo never runs two timers and never invents time.** Restored runs go through `thaw()`
   in `undo.ts`, and restores wait their turn behind taps (`inTurn()` in `state.ts`).
-  A backup file goes through `Device.restore()`, which pauses its runs as of the backup.
+  A backup file goes through `Device.restore()`, which pauses its runs as of the backup
+  and keeps the names and settings already here.
 - **New ways to tap** (a phone's NFC, a USB reader) call `flyTap()` or `performTap()`.

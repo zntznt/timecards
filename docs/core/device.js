@@ -451,11 +451,15 @@ export class Device {
   }
 
   /** Bring back a backup file. A run that was going when it was made returns paused at that
-   *  moment: nobody can say what happened since, and saved time can't be corrected. */
+   *  moment: nobody can say what happened since, and saved time can't be corrected.
+   *  Cards and timers already here keep their name and settings, as nothing records which
+   *  side changed last. */
   async restore(backup                 )                                                               {
     const at = backup.exportedAt ?? this.now();
-    const timers = (backup.timers ?? []).map(t => t.liveSession ? { ...t, liveSession: T.pause(t.liveSession, at) } : t);
-    return this.importAll({ ...backup, timers });
+    const cards = await Promise.all((backup.cards ?? []).map(c => this.besideOurs(c)));
+    const timers = await Promise.all((backup.timers ?? []).map(async t => ({
+      ...(await this.store.getTimer(t.id) ?? t), liveSession: t.liveSession && T.pause(t.liveSession, at) })));
+    return this.importAll({ ...backup, cards, timers });
   }
 
   /** Write an exported dataset into the current store. Merge (upsert) by id so it's
@@ -504,6 +508,17 @@ export class Device {
           async finalize(session         )                {
     const stopped = T.stop(session, this.now());
     await this.store.putSession(stopped);
+  }
+
+  /** A backup's card as it should be stored here. The same card stays as it is. Ids come from
+   *  names, so a different card can have this id: it keeps what it has and gains the rest.
+   *  A tag that another card holds by now stays there. */
+          async besideOurs(c      )                {
+    const here = await this.store.getCard(c.id);
+    if (here && here.createdAt === c.createdAt) return here;
+    const nfcUid = c.nfcUid && await this.cardByNfc(c.nfcUid) ? null : c.nfcUid;
+    const ours = Object.entries(here ?? {}).filter(([k, v]) => v != null && (k !== "deadlineKind" || here?.deadline != null));
+    return { ...c, nfcUid, ...Object.fromEntries(ours) };
   }
 
   /** After an import, hold the rules a file made earlier or elsewhere can't know about.

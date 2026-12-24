@@ -174,4 +174,26 @@ await test("a tap waits for another process's write instead of being lost", asyn
   await new Promise(r => other.once("close", r));
 });
 
+await test("reopening the database keeps a countdown going; a tag moved since doesn't stop a restore", async (path) => {
+  let t = 1_000_000, n = 0;
+  let store: SqliteStore;
+  const open = () => new Device(store = new SqliteStore(path), () => t, () => `id${n++}`);
+  const dev = open();
+  const a = await dev.createCard("A", { defaultMode: "down", defaultTargetMs: 25 * 60_000 }), b = await dev.createCard("B");
+  await dev.registerNfc(a.id, "04:AA");
+  await dev.tap(a.id); t += 4 * 60_000;
+  const backup = JSON.parse(JSON.stringify(await dev.exportAll()));
+  await dev.registerNfc(b.id, "04:AA", { move: true });
+  store!.close(); t += 5 * 60_000;
+  const again = open();
+  let v = await again.view();
+  assert.equal(v.state, "running");
+  assert.equal(v.remainingMs, 16 * 60_000);
+  await again.restore(backup);                             // the tag column is UNIQUE here
+  v = await again.view();
+  assert.equal(v.remainingMs, 16 * 60_000, "and the run here is still the one going");
+  assert.equal((await again.getCard(b.id))?.nfcUid, "04:AA");
+  store!.close();
+});
+
 console.log(`\n${passed} sqlite-store checks passed.`);

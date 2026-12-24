@@ -1,6 +1,6 @@
 // The Setup sheet: Supabase sync, export and import.
 
-import { dev, renderAll } from "./state.js";
+import { dev, inTurn, renderAll } from "./state.js";
 import { $, isoDate } from "./ui.js";
 import { sndClick } from "./sound.js";
 import { canTilt, isTilting, startTilt, stopTilt } from "./tilt.js";
@@ -64,7 +64,7 @@ $                  ("sb-import").onchange = async (e) => {
   if (!file) return;
   try {
     const data = JSON.parse(await file.text());
-    const counts = await dev.restore(data);
+    const counts = await inTurn(() => dev.restore(data));
     $("sb-status").textContent = `IMPORTED ${counts.cards} CARDS ・ ${counts.timers} TIMERS ・ ${counts.sessions} SESSIONS.`;
     await renderAll();
   } catch (err) {

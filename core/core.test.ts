@@ -665,6 +665,107 @@ await test("restore: a device whose clock is behind still gets the right time", 
   assert.equal((await to.dev.view()).elapsedMs, 15_000);
 });
 
+await test("restore: a countdown four minutes in comes back paused with the rest left, not ringing", async () => {
+  const from = harness(), to = harness();
+  const card = await from.dev.createCard("Writing", { defaultMode: "down", defaultTargetMs: 25 * 60_000 });
+  await from.dev.tap(card.id); from.tick(4 * 60_000);
+  to.tick(3 * 3_600_000);                                  // long past when it would have rung
+  await to.dev.restore(asFile(await from.dev.exportAll()));
+  const v = await to.dev.view();
+  assert.equal(v.state, "paused");
+  assert.equal(v.finished, false);
+  assert.equal(v.remainingMs, 21 * 60_000);
+});
+
+await test("restore: an old file leaves a finished run, and its time in history, alone", async () => {
+  const { dev, tick } = harness();
+  const card = await dev.createCard("Writing", { defaultMode: "down", defaultTargetMs: 25 * 60_000 });
+  await dev.tap(card.id); tick(4 * 60_000);
+  const backup = asFile(await dev.exportAll());
+  tick(60 * 60_000);                                       // rings here, not saved yet
+  await dev.restore(backup);
+  assert.equal((await dev.view()).state, "finished", "still ringing here");
+  await dev.finish();
+  const history = asFile(await dev.listSessions());
+  await dev.restore(backup); await dev.restore(backup);
+  assert.equal((await dev.view()).state, "ready");
+  assert.deepEqual(await dev.listSessions(), history);
+  assert.equal(await dev.totalMs(card.id), 25 * 60_000);
+});
+
+await test("restore: names and settings changed here stay; what was deleted comes back", async () => {
+  const { dev, tick } = harness();
+  const card = await dev.createCard("Writing"), gone = await dev.createCard("Cooking");
+  const [timer] = await dev.listTimers(card.id);
+  const extra = await dev.addTimer(card.id, { name: "Extra" });
+  await dev.tap(card.id); tick(10_000);
+  const backup = asFile(await dev.exportAll());
+  await dev.finish();
+  await dev.renameCard(card.id, "Novel");
+  await dev.configureCard(card.id, { color: "#123456" });
+  await dev.configureTimer(timer.id, { name: "Draft", mode: "down", targetMs: 50_000 });
+  await dev.deleteTimer(extra.id); await dev.deleteCard(gone.id);
+  await dev.restore(backup);
+  const now = (await dev.getCard(card.id))!;
+  assert.deepEqual([now.name, now.color], ["Novel", "#123456"]);
+  assert.deepEqual((await dev.listTimers(card.id)).map(t => [t.name, t.targetMs]), [["Draft", 50_000], ["Extra", null]]);
+  assert.equal((await dev.getCard(gone.id))?.name, "Cooking");
+});
+
+await test("restore: a tag stays with the card that has it now", async () => {
+  const { dev } = harness();
+  const a = await dev.createCard("A"), b = await dev.createCard("B");
+  await dev.registerNfc(a.id, "04:AA");
+  const backup = asFile(await dev.exportAll());
+  await dev.registerNfc(b.id, "04:AA", { move: true });
+  await dev.restore(backup);
+  assert.deepEqual([(await dev.getCard(a.id))?.nfcUid, (await dev.getCard(b.id))?.nfcUid], [null, "04:AA"]);
+  await dev.deleteCard(a.id);
+  await dev.restore(backup);                               // A comes back, without the tag
+  assert.deepEqual([(await dev.getCard(a.id))?.nfcUid, (await dev.getCard(b.id))?.nfcUid], [null, "04:AA"]);
+});
+
+await test("restore: another card of the same name here keeps its own settings and gains the rest", async () => {
+  const from = harness(), to = harness();
+  const old = await from.dev.createCard("Writing", { color: "#111111", foil: "gold" });
+  await from.dev.configureCard(old.id, { deadline: 5, deadlineKind: "since" });
+  await from.dev.registerNfc(old.id, "04:AA");
+  const backup = asFile(await from.dev.exportAll());
+  to.tick(1_000);
+  const own = await to.dev.createCard("Writing", { color: "#222222" });
+  assert.equal(own.id, old.id, "ids come from names");
+  await to.dev.renameCard(own.id, "Novel");
+  await to.dev.restore(backup); await to.dev.restore(backup);
+  const c = (await to.dev.getCard(own.id))!;
+  assert.deepEqual([c.name, c.color, c.foil, c.deadline, c.deadlineKind, c.nfcUid], ["Novel", "#222222", "gold", 5, "since", "04:AA"]);
+});
+
+await test("restore: a setting cleared here stays cleared; a deleted card brings its tag back", async () => {
+  const { dev } = harness();
+  const a = await dev.createCard("A", { color: "#111111" }), b = await dev.createCard("B");
+  await dev.registerNfc(a.id, "04:AA"); await dev.registerNfc(b.id, "04:BB");
+  const backup = asFile(await dev.exportAll());
+  await dev.configureCard(a.id, { color: null }); await dev.registerNfc(a.id, null);
+  await dev.deleteCard(b.id);
+  await dev.restore(backup);
+  const c = (await dev.getCard(a.id))!;
+  assert.deepEqual([c.color, c.nfcUid], [null, null]);
+  assert.equal((await dev.getCard(b.id))?.nfcUid, "04:BB");
+  const { createdAt, ...undated } = backup.cards[1];       // a hand-edited file
+  await dev.deleteCard(b.id);
+  await dev.restore({ ...backup, cards: [undated as Card] });
+  assert.equal((await dev.getCard(b.id))?.name, "B");
+});
+
+await test("import: rows are written as given, which Undo relies on", async () => {
+  const { dev } = harness();
+  const card = await dev.createCard("Writing");
+  const [timer] = await dev.listTimers(card.id);
+  await dev.importAll({ version: 1, exportedAt: 0, cards: [{ ...card, lastTimerId: "other" }], timers: [{ ...timer, name: "Back" }], sessions: [], slot: { cardId: null, activeTimerId: null } });
+  assert.equal((await dev.getCard(card.id))?.lastTimerId, "other");
+  assert.equal((await dev.listTimers(card.id))[0].name, "Back");
+});
+
 await test("import merges (upsert) into an existing store without dupes", async () => {
   const { dev } = harness();
   const card = await dev.createCard("A");

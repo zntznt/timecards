@@ -641,7 +641,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .pr-big-nav { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px 18px;
   margin: 14px 0 4px; padding-top: 14px; border-top: 2px dashed #b3afa2; }
 .pr-big-pgind { font-size: 18px; color: #7a766a; letter-spacing: .08em; min-width: 48px; text-align: center; }
-.p-btn:disabled { color: #b3afa2; border-color: #cfcabb; cursor: default; background: transparent; }
+.p-btn:is(:disabled, [aria-disabled=true]) { color: #b3afa2; border-color: #cfcabb; cursor: default; background: transparent; }
 /* detailed-page bits reuse the receipt classes; sub-rows are dimmer + indented */
 .pd-sub { font-size: 13px; color: #7a766a; padding-left: 8px; display: flex; justify-content: space-between; gap: 8px; }
 /* labeled vertical bar columns (weekday / time-of-day / weekly trend) */

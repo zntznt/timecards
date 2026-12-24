@@ -9,10 +9,12 @@
 // build a genuine legacy database on disk and open it with the real adapter.
 
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Device } from "./device.ts";
 import { SqliteStore } from "./sqlite-store.ts";
 
 let passed = 0;
@@ -148,6 +150,28 @@ await test("a fresh database needs no migration and round-trips a card", async (
     assert.equal(got?.texture, "waves");
     assert.equal(got?.deadlineKind, "since");
   } finally { store.close(); }
+});
+
+await test("a command that fails part-way leaves nothing behind", async (path) => {
+  const a = new SqliteStore(path);
+  a.begin();
+  await new Device(a).createCard("Half done");
+  a.end(false); a.close();
+  const b = new SqliteStore(path);
+  assert.equal((await b.listCards()).length, 0);
+  b.close();
+});
+
+await test("a tap waits for another process's write instead of being lost", async (path) => {
+  new SqliteStore(path).close();
+  const url = new URL("./sqlite-store.ts", import.meta.url).href;
+  const other = spawn(process.execPath, [...process.execArgv, "--input-type=module", "-e",
+    `const { SqliteStore } = await import(${JSON.stringify(url)}); const s = new SqliteStore(${JSON.stringify(path)});
+     s.begin(); console.log("writing"); setTimeout(() => { s.end(true); s.close(); }, 400);`]);
+  await new Promise(r => other.stdout.once("data", r));
+  const s = new SqliteStore(path);          // threw "database is locked" before busy_timeout
+  s.begin(); s.end(true); s.close();
+  await new Promise(r => other.once("close", r));
 });
 
 console.log(`\n${passed} sqlite-store checks passed.`);

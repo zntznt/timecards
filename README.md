@@ -51,7 +51,7 @@ A card holds up to 4 timers; switching suspends one and resumes another where it
 left off. Add `--json` to any command for machine-readable output. Run
 `node cli/timecards.ts help` for the full list.
 
-Requires **Node 22+** (it runs the TypeScript directly — no build step, no
+Requires **Node 22.18+** (it runs the TypeScript directly — no build step, no
 dependencies). Data lives in `~/.timecards/data.db` for the CLI; in your browser
 for the web app.
 

@@ -13,6 +13,6 @@
     "build:web": "node web/build.ts"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   }
 }

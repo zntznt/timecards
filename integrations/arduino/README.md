@@ -59,7 +59,7 @@ Pins are at the top of the `.ino` (`BTN_PIN`, `LED_PIN`, `PN532_IRQ/RESET`).
 
 ## 2. Run the host bridge
 
-On the host (laptop, Pi, any always-on machine with the repo + Node 22+):
+On the host (laptop, Pi, any always-on machine with the repo + Node 22.18+):
 
 ```bash
 cd ~/timecards

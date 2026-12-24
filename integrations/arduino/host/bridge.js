@@ -61,11 +61,23 @@ export function parseCliJson(stdout) {
   return null;
 }
 
+// Say each problem once: the status poll repeats several times a second.
+const complaints = new Set();
+function complain(msg) {
+  if (complaints.has(msg)) return;
+  complaints.add(msg);
+  console.error(`[timecards] ${msg}`);
+}
+
 // ── CLI bridge ──────────────────────────────────────────────────────
 function cli(args, wantJson = false) {
   const full = wantJson ? [...CLI.slice(1), ...args, "--json"] : [...CLI.slice(1), ...args];
   const res = spawnSync(CLI[0], full, { encoding: "utf8", timeout: 10000 });
   if (res.error) { console.error("[timecards] CLI error:", res.error.message); return null; }
+  if (res.status) {
+    const lines = `${res.stderr}\n${res.stdout}`.trim().split("\n");
+    complain(`\`${args.join(" ")}\` failed: ${(lines.find((l) => /rror/.test(l)) ?? lines.at(-1) ?? "").trim()}`);
+  }
   return wantJson ? parseCliJson(res.stdout || "") : null;
 }
 

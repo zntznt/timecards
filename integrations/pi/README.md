@@ -20,7 +20,7 @@ LED: **solid** = running, **slow blink** = paused, **fast blink** = finished (al
 ## 1. Install timecards on the Pi
 
 ```bash
-# Node 22+ (runs the .ts files directly — no build step)
+# Node 22.18+ (runs the .ts files directly — no build step)
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt-get install -y nodejs git
 git clone https://github.com/zntznt/timecards.git ~/timecards

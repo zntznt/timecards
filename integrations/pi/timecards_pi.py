@@ -36,6 +36,14 @@ NFC_POLL_SECONDS = 0.3   # how often to scan for an NFC tag
 REARM_SECONDS = 0.6      # a tag must be gone this long before it can tap again
 
 # ── CLI bridge ──────────────────────────────────────────────────────
+_complaints = set()
+def complain(msg):
+    """Say each problem once: the status poll repeats several times a second."""
+    if msg not in _complaints:
+        _complaints.add(msg)
+        print(f"[timecards] {msg}", file=sys.stderr)
+
+
 def cli(*args, want_json=False):
     """Run a timecards command. Returns parsed JSON (if want_json) or None.
     Never raises on a non-zero exit — hardware loops must not crash on a hiccup."""
@@ -47,6 +55,10 @@ def cli(*args, want_json=False):
     except Exception as e:                       # pragma: no cover - hardware path
         print(f"[timecards] CLI error: {e}", file=sys.stderr)
         return None
+    if getattr(out, "returncode", 0):        # a tap that did nothing must not look like one that worked
+        why = (out.stderr or out.stdout or "").strip().splitlines()
+        why = next((l for l in why if "rror" in l), why[-1] if why else "no output")
+        complain(f"`{' '.join(args)}` failed: {why.strip()}")
     if want_json:
         # The CLI prints one JSON line on stdout; ignore the zoxide-style shell noise.
         for line in reversed(out.stdout.splitlines()):

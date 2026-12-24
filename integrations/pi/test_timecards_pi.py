@@ -4,6 +4,7 @@ No GPIO / NFC hardware needed — those imports live inside main(), so importing
 this module is safe anywhere. We test the parts that silently misbehave:
 JSON extraction from noisy CLI output, the LED policy, and UID formatting."""
 
+import io
 import sys
 import timecards_pi as tp
 
@@ -51,6 +52,21 @@ def test_cli_never_raises_on_subprocess_error():
         assert tp.cli("status", want_json=True) is None
     finally:
         tp.subprocess.run = orig
+
+
+def test_cli_reports_a_failed_command_once():
+    class FakeRun:
+        stdout, stderr, returncode = "", "node:internal\nError: database is locked\n", 1
+
+    orig, err = tp.subprocess.run, sys.stderr
+    tp.subprocess.run = lambda *a, **k: FakeRun()
+    sys.stderr = io.StringIO()
+    try:
+        tp.cli("tap"); tp.cli("tap")
+        said = sys.stderr.getvalue()
+    finally:
+        tp.subprocess.run, sys.stderr = orig, err
+    assert said.count("`tap` failed: Error: database is locked") == 1, said
 
 
 def test_led_pattern_per_state():

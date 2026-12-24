@@ -22,6 +22,9 @@ export class SqliteStore implements Storage {
 
   constructor(path: string = defaultDbPath()) {
     this.db = new DatabaseSync(path);
+    // The Pi driver, the bridge and a terminal are separate processes on one file. Wait for
+    // the other one's write instead of failing at once with "database is locked".
+    this.db.exec(`PRAGMA busy_timeout = 3000`);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS cards (
@@ -214,6 +217,11 @@ export class SqliteStore implements Storage {
     this.db.prepare(`UPDATE slot SET card_id = ?, active_timer_id = ?, locked = ? WHERE id = 0`)
       .run(slot.cardId, slot.activeTimerId, slot.locked ? 1 : 0);
   }
+
+  /** Hold the database for a whole command. One tap is several reads and writes; another
+   *  process in between could leave two timers running, or half an import. */
+  begin() { this.db.exec(`BEGIN IMMEDIATE`); }
+  end(ok: boolean) { this.db.exec(ok ? `COMMIT` : `ROLLBACK`); }
 
   close() { this.db.close(); }
 }

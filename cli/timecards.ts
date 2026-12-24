@@ -172,9 +172,14 @@ if (SB_URL && SB_KEY) {
     die(e instanceof Error ? e.message : String(e));
   }
 } else {
-  const sqlite = new SqliteStore();
-  store = sqlite;
-  dev = new Device(sqlite);
+  try {
+    const sqlite = new SqliteStore();
+    sqlite.begin();
+    store = { close: () => { sqlite.end(!cliError); sqlite.close(); } };
+    dev = new Device(sqlite);
+  } catch (e) {
+    die(e instanceof Error ? e.message : String(e));
+  }
 }
 
 try {

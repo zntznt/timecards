@@ -36,6 +36,9 @@ document.addEventListener("pointerdown", (e) => {
   if (!elUndo.contains(e.target        ) && elUndo.contains(document.activeElement)) (document.activeElement               ).blur();
 }, { capture: true });
 
+/** The change is made either way: a repaint that fails must not take the offer with it. */
+const repaint = (paint                        ) => paint().catch(e => console.error("repaint failed", e));
+
 /** Offer it back. `restore` answers with a sentence if it turns out it can't. */
 function offerUndo(message        , restore                              , after = renderAll) {
   withdraw();
@@ -54,7 +57,7 @@ function offerUndo(message        , restore                              , after
       btn.disabled = false;
       return;
     }
-    await after();
+    await repaint(after);
     if (!problem) return withdraw();
     say.textContent = problem;
     btn.remove();
@@ -96,7 +99,7 @@ export async function deleteCardWithUndo(c      ) {
   if (!rows) return;
   const { card, timers, sessions, before, at, failed } = rows;
   const wasActive = before.card?.id === c.id ? before.timer?.id ?? null : null, wasLoaded = before.card?.id === c.id;
-  await renderAll();
+  await repaint(renderAll);
   // even a delete that failed can be undone: these rows may be the only whole copy
   offerUndo(failed ? `Couldn't finish deleting "${card.name}"` : `Deleted "${card.name}"`, async () => {
     // Put the card back in the machine only if it was there AND nothing has replaced it,
@@ -122,7 +125,7 @@ export async function deleteTimerWithUndo(old       , after                     
   });
   if (!rows) return;
   const { t, wasNext } = rows;
-  await after();
+  await repaint(after);
   offerUndo(`Deleted timer "${t.name}"`, async () => {
     const card = await dev.getCard(t.cardId);
     if (!card) return "Its card is gone";
@@ -143,7 +146,7 @@ export async function discardWithUndo() {
     if (now.v.timer?.id === seen) await dev.reset();
     return now;
   });
-  await renderAll();
+  await repaint(renderAll);
   if (v.timer?.id !== seen) return;     // another timer came in while this waited
   const run = v.timer?.liveSession;
   if (!run || v.locked || v.state === "finished") return;

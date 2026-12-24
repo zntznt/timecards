@@ -8,7 +8,8 @@
 //
 //   Arduino "PRESS"        -> timecards press
 //   Arduino "HOLD"         -> timecards stop
-//   Arduino "NFC:04A2B1C3" -> timecards slot --nfc 04:A2:B1:C3
+//   Arduino "TAP:04A2B1C3" -> timecards tap --nfc 04:A2:B1:C3
+//   Arduino "NFC:04A2B1C3" -> timecards slot --nfc 04:A2:B1:C3   (older sketches)
 //   CLI status.state       -> Arduino "LED:<state>"
 //
 // Run: node integrations/arduino/host/bridge.js   (Node 22+; needs `npm i serialport`)
@@ -36,11 +37,14 @@ export function eventToCommand(line) {
   const msg = line.trim();
   if (msg === "PRESS") return ["press"];
   if (msg === "HOLD") return ["stop"];
-  if (msg.startsWith("NFC:")) {
+  // Older sketches send NFC: once a second while a tag rests on the reader, so it must
+  // stay load-only: as a tap it would start and pause the timer over and over.
+  const verb = { "TAP:": "tap", "NFC:": "slot" }[msg.slice(0, 4)];
+  if (verb) {
     const uid = formatNfcUid(msg.slice(4));
-    return uid ? ["slot", "--nfc", uid] : null;
+    return uid ? [verb, "--nfc", uid] : null;
   }
-  return null; // READY, ERR:*, unknown -> ignore
+  return null; // DOWN, READY, ERR:*, unknown -> ignore
 }
 
 /** Map a CLI status state to the LED command line for the Arduino. */

@@ -4,9 +4,10 @@
 // maps these serial events to timecards CLI commands and pushes state back. This
 // sketch reimplements no timer logic — it just reports input and shows state.
 //
+//   Button goes down  -> "DOWN\n"    (host ignores; lets a screen show the press)
 //   Button tap        -> "PRESS\n"   (host: timecards press)
 //   Button hold 1.5s  -> "HOLD\n"    (host: timecards stop)
-//   NFC tag tapped    -> "NFC:04A2B1C3\n"  (host: timecards slot --nfc 04:A2:B1:C3)
+//   NFC tag tapped    -> "TAP:04A2B1C3\n"  (host: timecards tap --nfc 04:A2:B1:C3)
 //   Host -> Arduino   "LED:running|solid|slow|off\n"  drives the status LED
 //
 // Wiring + setup: see ../README.md. NFC is optional — if no PN532 is found the
@@ -54,7 +55,7 @@ void updateButton() {
   if (raw != btnLastRead) { btnLastChange = now; btnLastRead = raw; }
   if (now - btnLastChange >= DEBOUNCE_MS && raw != btnStable) {
     btnStable = raw;
-    if (btnStable == LOW) { pressStart = now; holdFired = false; }  // pressed
+    if (btnStable == LOW) { pressStart = now; holdFired = false; Serial.println("DOWN"); }
     else if (!holdFired) Serial.println("PRESS");                   // released before hold = tap
   }
   if (btnStable == LOW && !holdFired && now - pressStart >= HOLD_MS) {
@@ -85,23 +86,32 @@ void pollSerial() {
   }
 }
 
-// ── NFC: emit "NFC:<UPPERCASE HEX>" on a new tag ──
-uint8_t lastUid[7]; uint8_t lastUidLen = 0; unsigned long lastNfcMs = 0;
+// ── NFC: emit "TAP:<UPPERCASE HEX>" once per touch ──
+// A tap toggles the timer, so a resting tag must not repeat. The same tag re-arms only
+// after two or more missed reads in a row spanning REARM_MS.
+const unsigned long REARM_MS = 600;
+uint8_t lastUid[7]; uint8_t lastUidLen = 0;
+unsigned long goneSince = 0; uint8_t misses = 0;
 
 void pollNfc() {
   if (!nfcReady) return;
   uint8_t uid[7]; uint8_t uidLen = 0;
   if (nfc.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &uidLen, 50)) {
     bool same = (uidLen == lastUidLen) && memcmp(uid, lastUid, uidLen) == 0;
-    if (!same || millis() - lastNfcMs > 1000) {
-      Serial.print("NFC:");
+    bool lifted = misses >= 2 && millis() - goneSince >= REARM_MS;
+    misses = 0;
+    if (!same || lifted) {
+      Serial.print("TAP:");
       for (uint8_t i = 0; i < uidLen; i++) {
         if (uid[i] < 0x10) Serial.print('0');
         Serial.print(uid[i], HEX);                 // host uppercases + colon-joins
       }
       Serial.println();
-      memcpy(lastUid, uid, uidLen); lastUidLen = uidLen; lastNfcMs = millis();
+      memcpy(lastUid, uid, uidLen); lastUidLen = uidLen;
     }
+  } else {
+    if (misses == 0) goneSince = millis();
+    if (misses < 2) misses++;                      // 2 is all the gate asks; don't wrap
   }
 }
 

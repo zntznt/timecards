@@ -5,56 +5,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>timecards</title>
   <meta name="theme-color" content="#c7c2b2" />
-  <!-- Inline SVG favicon: the vermilion dome button. Avoids a 404 with no asset file. -->
+  <!-- Inline SVG favicon: the big button. Avoids a 404 with no asset file. -->
   <link rel="icon" href="data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'&gt;&lt;circle cx='8' cy='8' r='6.5' fill='%23e8472a'/&gt;&lt;circle cx='6' cy='6' r='2.2' fill='%23ff8a6e' opacity='.6'/&gt;&lt;/svg&gt;" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <!-- Saira Condensed = silkscreen labels. Share Tech Mono = LCD digits.
-       Zen Kaku Gothic = card titles + JP flavor. VT323 = the printer's dot-matrix. -->
-  <!-- Klee One = the index cards' pencil handwriting (Japanese textbook hand). -->
-  <!-- Only what the FIRST paint needs blocks here. Oswald ships weight 700 only —
-       500 is declared nowhere (app.css:101, 111). -->
-  <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=Share+Tech+Mono&family=Zen+Kaku+Gothic+New:wght@500;700;900&family=VT323&family=Oswald:wght@700&display=swap" rel="stylesheet" />
-  <!-- Dela Gothic One draws ONE fixed string (the badge's タイムカード ・ TC-580), but
-       it is a CJK face — the full family costs ~115KB of @font-face CSS. text= subsets
-       it to those 14 glyphs. It MUST stay its own request: text= applies to every
-       family in the request it appears on, so folding it into the line above would
-       subset Saira, Zen Kaku and the rest to these glyphs too.
-       IF YOU EDIT THE BADGE, edit this text= to match or the new glyphs fall back. -->
-  <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&text=%E3%82%BF%E3%82%A4%E3%83%A0%E3%82%AB%E3%83%BC%E3%83%89%20%E3%83%BBTC-580&display=swap" rel="stylesheet" />
-  <!-- Klee One is used by exactly one rule (.index-card), inside a <dialog> that is
-       closed on load — so it must not block first paint. media=print loads it without
-       blocking; onload promotes it to all. -->
-  <link href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <!-- Saira Condensed = labels. Share Tech Mono = digits. Zen Kaku Gothic New = card names,
+       the card editor and the maker's mark. VT323 = the printer's dot matrix. -->
+  <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=Share+Tech+Mono&family=Zen+Kaku+Gothic+New:wght@500;700;900&family=VT323&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./app.css" />
 </head>
 <body>
   <main id="app" class="scene">
 
-    <!-- ═══ PRINTER HEADER: the report printer. It doesn't switch views — it PRINTS.
-         One mouth, one paper out at a time: REPORT prints the stats receipt, SETUP
-         prints the settings form. Pressing a key while a paper is out CUTS it. ═══ -->
-    <header class="pr appbar" id="printer">
-      <div class="pr-deck">
-        <span class="pr-badge">TIME<b>CARDS</b> <em class="jp">タイムカード ・ TC-580</em></span>
-        <span class="pr-cluster">
-          <button id="print-report" class="pr-key primary" title="print the quick report">QUICK</button>
-          <button id="print-detailed" class="pr-key" title="print the detailed report">DETAILED</button>
-          <button id="print-settings" class="pr-key" title="print the settings sheet">SETUP</button>
-          <span class="pr-power" title="power"></span>
-        </span>
-      </div>
-      <div class="pr-exit">
-        <div class="pr-mouth"></div>
-        <div class="pr-tear"></div>
-        <div class="pr-stub"></div>
-      </div>
+    <!-- ═══ THE MACHINE: paper mouth on top, screen, reader pad, button, timer keys ═══ -->
+    <section id="device" data-state="empty" aria-label="the machine">
 
-      <!-- THE DAILY RECEIPT: today's sessions as line items, frozen at print time. -->
-      <div id="paper-report" class="paper" hidden>
+      <!-- The printer. One mouth, one paper out at a time; it drapes over the front.
+           Pressing a print key while a paper is out cuts it. -->
+      <div id="printer">
+        <div class="pr-mouth"></div>
+        <div class="pr-stub"></div>
+        <div id="paper-report" class="paper" hidden>
         <div class="p-head">
           <div class="p-title">TIMECARDS</div>
-          <div class="p-sub">DAILY RECEIPT ・ 本日</div>
+          <div class="p-sub">DAILY RECEIPT</div>
           <div class="p-sub" id="s-stamp"></div>
         </div>
 
@@ -64,7 +38,7 @@
         <div class="p-row"><span>TOTAL TODAY</span><b id="s-total">00:00</b></div>
 
         <section class="stats-block">
-          <h3 class="p-lbl">BY CARD ・ TODAY</h3>
+          <h3 class="p-lbl">BY CARD TODAY</h3>
           <div id="s-breakdown" class="breakdown"></div>
         </section>
 
@@ -75,16 +49,15 @@
 
         <div class="p-streak" id="s-loyalty">STREAK 0 DAYS 🔥</div>
         <div class="p-code"></div>
-        <div class="p-foot">THANK YOU ・ ありがとう</div>
+        <div class="p-foot">THANK YOU</div>
         <button type="button" class="p-end" data-cut title="tear the receipt off">— ✂ — — — — — — — — — — — —</button>
       </div>
 
-      <!-- THE SETTINGS SHEET: the settings print too — a form ON the paper. -->
       <div id="paper-settings" class="paper paper--settings" hidden>
         <form id="settings-form">
           <div class="p-head">
             <div class="p-title">SETUP</div>
-            <div class="p-sub">CLOUD SYNC ・ 設定 (OPTIONAL)</div>
+            <div class="p-sub">CLOUD SYNC (OPTIONAL)</div>
           </div>
           <p class="p-note">
             Sync this browser with the CLI / Raspberry Pi via your own Supabase
@@ -104,27 +77,24 @@
                has had exportAll/importAll since day one; only the CLI could reach them. -->
           <div class="p-head p-head--sub">
             <div class="p-title">BACKUP</div>
-            <div class="p-sub">書き出し ・ 読み込み</div>
           </div>
           <p class="p-note">
             A backup is one JSON file holding every card, timer and session. Import
             merges by id, so restoring never duplicates what is already here.
           </p>
           <div class="p-nav">
-            <button type="button" id="sb-export" class="p-btn">EXPORT ・ SAVE FILE</button>
-            <button type="button" id="sb-import-key" class="p-btn">IMPORT ・ LOAD FILE</button>
+            <button type="button" id="sb-export" class="p-btn">EXPORT A FILE</button>
+            <button type="button" id="sb-import-key" class="p-btn">IMPORT A FILE</button>
           </div>
           <input id="sb-import" type="file" accept="application/json,.json" hidden />
           <button type="button" class="p-end" data-cut title="tear the sheet off">— ✂ — — — — — — — — — — — —</button>
         </form>
       </div>
-      <!-- THE DETAILED REPORT: a long paged tape printing over the whole screen.
-           Same paper, same mouth; nav is printed ink ON the tape. -->
       <div id="paper-detailed" class="pr-big" hidden>
         <div class="pr-big-tape">
           <div class="p-head">
             <div class="p-title">TIMECARDS</div>
-            <div class="p-sub">STATEMENT ・ 明細</div>
+            <div class="p-sub">STATEMENT</div>
             <div class="p-sub" id="pd-stamp"></div>
           </div>
           <div id="pd-pages"></div>
@@ -136,21 +106,17 @@
           <button type="button" class="p-end" data-cut title="tear the statement off">— ✂ — — — — — — — — — — — —</button>
         </div>
       </div>
-    </header>
+      </div>
 
-    <div id="view-device">
-
-    <!-- ───────── THE DEVICE ───────── -->
-    <section id="device">
-      <span class="screw tl"></span><span class="screw tr"></span>
-      <span class="screw bl"></span><span class="screw br"></span>
-
-      <div class="faceplate">
-        <span class="brand">time<b>cards</b></span>
-        <span class="fp-right">
-          <span class="model jp">TC-580 ・ タイムカード</span>
-          <button id="lock-toggle" class="lock-toggle" data-locked="false" type="button" aria-pressed="false" aria-label="lock the controls" title="slide to lock the controls">
-            <svg class="latch" viewBox="0 0 44 28" width="44" height="28" role="img" aria-hidden="true" focusable="false">
+      <div class="deck">
+        <h1 class="mark">timecards</h1>
+        <div class="print-keys">
+          <button id="print-report" class="pkey" type="button" title="print today's receipt">Receipt</button>
+          <button id="print-detailed" class="pkey" type="button" title="print the full statement">Statement</button>
+          <button id="print-settings" class="pkey" type="button" title="print the setup sheet: sync and backup">Setup</button>
+        </div>
+        <button id="lock-toggle" class="lock-toggle" type="button" aria-pressed="false" aria-label="lock the controls">
+          <svg class="latch" viewBox="0 0 44 28" width="44" height="28" role="img" aria-hidden="true" focusable="false">
               <defs>
                 <linearGradient id="latch-track" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0" stop-color="#a99d78" /><stop offset=".5" stop-color="#8f8460" /><stop offset="1" stop-color="#cabf9f" />
@@ -177,142 +143,153 @@
                 <circle class="latch-lamp" cx="12.5" cy="14" r="2.2" fill="url(#latch-led)" />
               </g>
             </svg>
-          </button>
-        </span>
+        </button>
       </div>
 
-      <div class="lcd-bezel">
+      <div class="bezel">
         <div class="lcd">
-          <div class="lcd-top">
-            <span class="lcd-card-wrap">
-              <i id="lcd-emblem" class="lcd-emblem" aria-hidden="true"></i>
-              <span id="card-name" class="lcd-card jp">no card</span>
-            </span>
-            <span class="lcd-right">
-              <span id="timer-name" class="lcd-mode"></span>
-              <span id="lcd-today" class="lcd-today"></span>
-              <span id="lcd-stars" class="lcd-stars"></span>
-            </span>
+          <div class="lcd-row">
+            <span id="card-name" class="lcd-card">No card</span>
+            <span id="timer-name" class="lcd-timer"></span>
           </div>
-          <div id="daycount" class="daycount" hidden></div>
-          <div class="readout">
-            <span id="readout-ghost" class="ghost" aria-hidden="true">88:88</span>
-            <span id="readout" class="live">00:00</span>
+          <div id="readout-box" class="readout-box">
+            <div class="readout">
+              <span id="readout-ghost" class="ghost" aria-hidden="true">88:88</span>
+              <span id="readout" class="digits">--:--</span>
+            </div>
           </div>
-          <div id="sub" class="lcd-sub">slot a card to begin</div>
-          <!-- The lamp row reads out as "●RUN ○PAUSE ○DONE ♪CHIME ○LOCK", which is
-               noise in a screen reader; #lcd-say carries the same information as a
-               sentence instead. The readout itself stays readable — it is the only
-               place the current time exists. -->
-          <div class="lcd-ticks" aria-hidden="true">
-            <span id="lamp-run">●RUN</span><span id="lamp-pause">○PAUSE</span><span id="lamp-done">○DONE</span><span id="lamp-alarm">♪ALARM</span><span id="lamp-lock">🔒LOCK</span>
+          <div class="lcd-row lcd-row--foot">
+            <span id="sub" class="lcd-sub"></span>
+            <span id="daycount" class="daycount"></span>
+            <span id="lcd-today" class="lcd-today"></span>
           </div>
+          <div id="flood" class="flood" aria-hidden="true"></div>
           <p id="lcd-say" class="sr-only" role="status" aria-live="polite"></p>
         </div>
       </div>
 
-      <div class="controls">
-        <div class="side left">
-          <button id="reset" class="skey" title="discard this run, back to start">DISCARD<span class="jp">破棄</span></button>
-          <span class="thumb-rest" aria-hidden="true"></span>
-        </div>
-        <div class="bigbtn-wrap">
-          <!-- aria-label is set from the word under the dome (app.ts), so the name
-               always matches what the next press will actually do -->
-          <button id="big-button" class="bigbtn">
-            <span id="big-label" class="glyph">●</span>
-          </button>
-          <span id="big-word" class="bigbtn-label">START</span>
-        </div>
-        <div class="side right">
-          <button id="finish" class="skey" title="save this run to history">SAVE<span class="jp">保存</span></button>
-          <span class="thumb-rest" aria-hidden="true"></span>
-        </div>
-      </div>
+      <div class="works">
+        <ul id="timer-list" class="tkeys" aria-label="timers"></ul>
 
-      <!-- TIMER RACK: the slotted card's timers. Tap to switch (suspends/resumes). -->
-      <div id="timers" class="rack-area" hidden>
-        <div class="slot-label">TIMERS ・ タイマー
-          <span id="rack-count" class="rack-count">00 / 4</span>
-        </div>
-        <ul id="timer-list" class="rack"></ul>
-        <!-- PROGRAMMING PANEL: creating/editing a timer swaps the plate for the
-             machine's own controls — latch keys, steppers, an alarm cycle key.
-             Typing still overrides the steppers. -->
-        <div id="rack-editor" class="rack-editor" hidden>
-          <label class="re-cell re-name">NAME<input id="t-name" type="text" maxlength="40" placeholder="Deep work" /></label>
-          <div class="re-cell re-modes">
-            <button type="button" id="re-up" class="re-latch">STOPWATCH ▲</button>
-            <button type="button" id="re-down" class="re-latch">COUNTDOWN ▼</button>
+        <div class="reader">
+          <!-- THE PAD. Decoration to a screen reader: cards are tapped from the hand. -->
+          <div id="pad" class="pad" aria-hidden="true">
+            <svg class="waves" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice">
+              <g class="arcs">
+                <path d="M88 50 A88 88 0 0 0 88 150 M232 50 A88 88 0 0 1 232 150" />
+                <path d="M69 40 A110 110 0 0 0 69 160 M251 40 A110 110 0 0 1 251 160" />
+                <path d="M50 30 A132 132 0 0 0 50 170 M270 30 A132 132 0 0 1 270 170" />
+              </g>
+              <circle class="ring-track" cx="160" cy="100" r="70" />
+              <circle class="ring" cx="160" cy="100" r="70" pathLength="100" />
+              <circle class="ring-head" cx="160" cy="30" r="6.5" />
+            </svg>
+            <div id="pad-art" class="pad-art"></div>
+            <div class="pad-glass"></div>
+            <div class="pad-bar"><i></i></div>
           </div>
-          <div id="dur-fields" class="re-cell re-steppers">
-            <div class="re-unit">
-              <button type="button" class="re-step" data-u="h" data-d="1">▲</button>
-              <input id="t-h" type="number" min="0" max="23" step="1" inputmode="numeric" placeholder="0" />
-              <button type="button" class="re-step" data-u="h" data-d="-1">▼</button>
-            </div>
-            <span class="re-colon">:</span>
-            <div class="re-unit">
-              <button type="button" class="re-step" data-u="m" data-d="1">▲</button>
-              <input id="t-m" type="number" min="0" max="59" step="1" inputmode="numeric" placeholder="25" />
-              <button type="button" class="re-step" data-u="m" data-d="-1">▼</button>
-            </div>
-            <span class="re-colon">:</span>
-            <div class="re-unit">
-              <button type="button" class="re-step" data-u="s" data-d="1">▲</button>
-              <input id="t-s" type="number" min="0" max="59" step="1" inputmode="numeric" placeholder="0" />
-              <button type="button" class="re-step" data-u="s" data-d="-1">▼</button>
-            </div>
-          </div>
-          <div class="re-cell re-actions">
-            <button type="button" id="t-alarm-key" class="re-key alarm">♪ CHIME</button>
-            <div class="re-act-row">
-              <button type="button" id="t-cancel" class="re-key">CANCEL</button>
-              <button type="button" id="t-save" class="re-key save">SAVE</button>
-            </div>
+          <div class="reader-foot">
+            <span class="maker" lang="ja">タイムカード</span>
+            <button id="clear" class="clear" type="button" title="take the card out; its time is held">Clear</button>
           </div>
         </div>
-      </div>
 
-      <!-- the chassis bottom: silkscreen flanks; the center is the CARD GATE — a
-           labeled tab reading the inserted card. Click or pull it: the card ejects.
-           Empty machine shows the battery label instead. -->
-      <div class="footstamp">
-        <span>MADE IN JAPAN</span>
-        <button id="pull-tab" class="pull-tab empty" title="eject the card">
-          <span id="pt-name">EJECT</span>
-          <i class="pt-eject" aria-hidden="true">⏏</i>
-        </button>
-        <span>MODEL TC-580</span>
+        <div class="run">
+          <button id="big-button" class="bigbtn" type="button"><span id="big-label" class="glyph"></span></button>
+          <span id="big-word" class="bigword" aria-hidden="true"></span>
+          <div class="skeys">
+            <button id="reset" class="skey" type="button" title="throw this run away">Discard</button>
+            <button id="finish" class="skey" type="button" title="save this run to the card's history">Save</button>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- THE BINDER: your cards in welded pockets. Tap flips, drag up slots, ✎ edits. -->
-    <section id="deck" class="binder">
-      <div class="binder__page">
-        <ul id="card-list" class="binder__row"></ul>
-      </div>
+    <!-- ═══ THE HAND: every card you own, fanned along the bottom edge ═══ -->
+    <section id="hand" class="hand" aria-label="your cards">
+      <ul id="card-list" class="fan"></ul>
     </section>
-    </div><!-- /view-device -->
   </main>
 
-  <!-- Card editor: an INDEX CARD pulled up from the desk, filled in with pencil. -->
-  <dialog id="card-editor" class="editor">
-    <form method="dialog" id="card-form" class="index-card tilt-l">
-      <div class="ic-head">
-        <h3 id="card-title">New card</h3>
-        <span class="ic-jp">カード ・ 記入</span>
+  <!-- cards in flight are copies in here; the real ones never leave the hand -->
+  <div id="air" aria-hidden="true"></div>
+
+  <!-- ═══ A CARD HELD UP: its back, and the timer form ═══ -->
+  <dialog id="held" class="held" aria-labelledby="held-name">
+    <div id="held-sheet" class="held-sheet">
+      <div id="held-front" class="held-front" aria-hidden="true"></div>
+      <div class="held-paper">
+        <button id="held-close" class="held-ear" type="button" aria-label="put the card back"></button>
+        <header class="held-head">
+          <h2 id="held-name"></h2>
+          <p><span id="held-cat"></span><span id="held-stars" class="stars"></span></p>
+        </header>
+        <div id="held-back">
+          <dl id="held-ledger" class="ledger"></dl>
+          <h3 id="held-next">A tap starts</h3>
+          <ul id="held-timers" class="held-timers" aria-labelledby="held-next"></ul>
+          <button id="held-add" class="wide" type="button">Add timer</button>
+          <div class="held-foot">
+            <button id="held-edit" class="plain" type="button">Edit card</button>
+            <button id="held-delete" class="plain" type="button">Delete card</button>
+          </div>
+        </div>
+        <form id="timer-form" class="timer-form" tabindex="-1" aria-labelledby="form-title" novalidate hidden>
+          <h3 id="form-title">New timer</h3>
+          <label class="tf-name">Name<input id="t-name" type="text" maxlength="40" placeholder="Deep work" /></label>
+          <div class="seg" role="group" aria-label="direction">
+            <button id="mode-up" type="button" aria-pressed="true">Stopwatch</button>
+            <button id="mode-down" type="button" aria-pressed="false">Countdown</button>
+          </div>
+          <div id="length" class="length" role="group" aria-label="length">
+            <div class="unit">
+              <button type="button" class="step" data-u="h" data-d="1" aria-label="more hours">▲</button>
+              <input id="t-h" type="number" min="0" max="23" step="1" inputmode="numeric" placeholder="0" aria-label="hours" />
+              <button type="button" class="step" data-u="h" data-d="-1" aria-label="fewer hours">▼</button>
+              <small aria-hidden="true">hours</small>
+            </div>
+            <span class="colon" aria-hidden="true">:</span>
+            <div class="unit">
+              <button type="button" class="step" data-u="m" data-d="1" aria-label="more minutes">▲</button>
+              <input id="t-m" type="number" min="0" max="59" step="1" inputmode="numeric" placeholder="25" aria-label="minutes" />
+              <button type="button" class="step" data-u="m" data-d="-1" aria-label="fewer minutes">▼</button>
+              <small aria-hidden="true">minutes</small>
+            </div>
+            <span class="colon" aria-hidden="true">:</span>
+            <div class="unit">
+              <button type="button" class="step" data-u="s" data-d="1" aria-label="more seconds">▲</button>
+              <input id="t-s" type="number" min="0" max="59" step="1" inputmode="numeric" placeholder="00" aria-label="seconds" />
+              <button type="button" class="step" data-u="s" data-d="-1" aria-label="fewer seconds">▼</button>
+              <small aria-hidden="true">seconds</small>
+            </div>
+            </div>
+          <div class="tf-label" id="alarm-label">Alarm</div>
+          <div id="t-alarm" class="chips" role="group" aria-labelledby="alarm-label"></div>
+          <div class="tf-actions">
+            <button id="t-cancel" class="plain" type="button">Cancel</button>
+            <button id="t-save" class="wide" type="submit">Save timer</button>
+          </div>
+        </form>
+        <p id="held-nag" class="held-nag" role="alert"></p>
       </div>
-      <label class="ic-field">name ・ 名前<input id="c-name" type="text" required maxlength="40" placeholder="Hobby" /></label>
-      <label class="ic-field">category<input id="c-category" type="text" maxlength="24" placeholder="hobby" /></label>
+    </div>
+  </dialog>
+
+  <!-- ═══ THE CARD EDITOR: an index card pulled up from the desk ═══ -->
+  <dialog id="card-editor" class="editor" aria-labelledby="card-title">
+    <form method="dialog" id="card-form" class="index-card">
+      <div class="ic-head"><h3 id="card-title">New card</h3></div>
+      <label class="ic-field">Name<input id="c-name" type="text" required maxlength="40" placeholder="Writing" /></label>
       <div class="ic-row">
-        <label class="ic-field ic-color">color ・ 色<input id="c-color" type="color" value="#6f7457" /></label>
-        <label class="ic-field"><span>deadline / streak</span><input id="c-deadline" type="date" /></label>
+        <label class="ic-field">Category<input id="c-category" type="text" maxlength="24" placeholder="hobby" /></label>
+        <label class="ic-field ic-color">Color<input id="c-color" type="color" value="#6f7457" /></label>
       </div>
-      <div class="ic-row">
-        <label class="ic-field ic-emblem">emblem ・ 紋章<input id="c-emblem" type="text" maxlength="4" placeholder="first letter" /></label>
-        <div class="ic-field">foil ・ 箔
-          <div class="ic-foils">
+      <label class="ic-field">Emblem<input id="c-emblem" type="text" maxlength="4" placeholder="first letter of the name" /></label>
+      <div class="ic-chips" id="c-emblem-chips">
+        <button type="button" aria-label="use ✎ as the emblem">✎</button><button type="button" aria-label="use 📖 as the emblem">📖</button><button type="button" aria-label="use 🎨 as the emblem">🎨</button><button type="button" aria-label="use ⚔ as the emblem">⚔</button><button type="button" aria-label="use 🏃 as the emblem">🏃</button><button type="button" aria-label="use 🍳 as the emblem">🍳</button><button type="button" aria-label="use ♟ as the emblem">♟</button><button type="button" aria-label="use ⚡ as the emblem">⚡</button><button type="button" aria-label="use 🎮 as the emblem">🎮</button><button type="button" aria-label="use ✿ as the emblem">✿</button>
+      </div>
+      <div class="ic-field" role="group" aria-label="foil">Foil
+        <div class="ic-foils">
             <label class="ic-foil" title="auto"><input type="radio" name="cfoil" value="" checked /><i class="f-auto"></i></label>
             <label class="ic-foil" title="holo"><input type="radio" name="cfoil" value="holo" /><i class="f-holo"></i></label>
             <label class="ic-foil" title="gold leaf"><input type="radio" name="cfoil" value="gold" /><i class="f-gold"></i></label>
@@ -322,33 +299,29 @@
             <label class="ic-foil" title="galaxy"><input type="radio" name="cfoil" value="galaxy" /><i class="f-galaxy"></i></label>
             <label class="ic-foil" title="refractor"><input type="radio" name="cfoil" value="refractor" /><i class="f-refractor"></i></label>
           </div>
-        </div>
       </div>
-      <div class="ic-field">texture ・ 地紋
+      <div class="ic-field" role="group" aria-label="texture">Texture
         <div class="ic-foils">
           <label class="ic-foil" title="cosmos"><input type="radio" name="ctexture" value="" checked /><i class="t-cosmos"></i></label>
-          <label class="ic-foil" title="waves ・ 青海波"><input type="radio" name="ctexture" value="waves" /><i class="t-waves"></i></label>
-          <label class="ic-foil" title="rays ・ 旭光"><input type="radio" name="ctexture" value="rays" /><i class="t-rays"></i></label>
+          <label class="ic-foil" title="waves"><input type="radio" name="ctexture" value="waves" /><i class="t-waves"></i></label>
+          <label class="ic-foil" title="rays"><input type="radio" name="ctexture" value="rays" /><i class="t-rays"></i></label>
           <label class="ic-foil" title="pinstripe"><input type="radio" name="ctexture" value="pin" /><i class="t-pin"></i></label>
-          <label class="ic-foil" title="ichimatsu ・ 市松"><input type="radio" name="ctexture" value="ichimatsu" /><i class="t-ichimatsu"></i></label>
-          <label class="ic-foil" title="lattice ・ 籠目"><input type="radio" name="ctexture" value="lattice" /><i class="t-lattice"></i></label>
-          <label class="ic-foil" title="dots ・ 絞り"><input type="radio" name="ctexture" value="dots" /><i class="t-dots"></i></label>
+          <label class="ic-foil" title="ichimatsu"><input type="radio" name="ctexture" value="ichimatsu" /><i class="t-ichimatsu"></i></label>
+          <label class="ic-foil" title="lattice"><input type="radio" name="ctexture" value="lattice" /><i class="t-lattice"></i></label>
+          <label class="ic-foil" title="dots"><input type="radio" name="ctexture" value="dots" /><i class="t-dots"></i></label>
         </div>
       </div>
-      <div class="ic-chips" id="c-emblem-chips">
-        <button type="button">✎</button><button type="button">📖</button><button type="button">🎨</button><button type="button">⚔</button><button type="button">🏃</button><button type="button">🍳</button><button type="button">♟</button><button type="button">⚡</button><button type="button">🎮</button><button type="button">✿</button>
-      </div>
+      <label class="ic-field">Count days (optional)<input id="c-deadline" type="date" /></label>
       <div class="ic-radios">
-        <label class="ic-radio"><input type="radio" name="dkind" value="until" checked /> days until ・ 期限</label>
-        <label class="ic-radio"><input type="radio" name="dkind" value="since" /> days since ・ 連続</label>
+        <label class="ic-radio"><input type="radio" name="dkind" value="until" checked /> until this date</label>
+        <label class="ic-radio"><input type="radio" name="dkind" value="since" /> since this date</label>
       </div>
       <div class="ic-actions">
-        <button type="button" id="card-cancel" class="ic-btn">cancel</button>
-        <button type="submit" class="ic-btn red">save ・ 保存</button>
+        <button type="button" id="card-cancel" class="ic-btn">Cancel</button>
+        <button type="submit" class="ic-btn main">Save card</button>
       </div>
     </form>
   </dialog>
-
 
   <script type="module" src="./app.js"></script>
 </body>

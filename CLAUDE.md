@@ -1,9 +1,10 @@
 # timecards — guidance for AI assistants
 
 > Time tracking, in card form. The user makes **cards** (a hobby, a task, a
-> category — "Writing", "Cooking", "Studying", "Work"), slots **one** card into
-> a "device", and a big button starts / pauses / resumes its timer. Each card
-> keeps its own separate history. Swap the card → its data swaps in.
+> category — "Writing", "Cooking", "Studying", "Work") and **taps** one on a "device" (an NFC
+> reader, or the pad on screen): its timer starts. Tap it again → pause / resume. Tap
+> another → that one takes over. A big button does the same for the loaded card. Each
+> card keeps its own separate history.
 >
 > A card holds up to **4 named timers** (mix of stopwatches and countdowns). One
 > is active at a time; **switching a timer suspends it and resumes another where it
@@ -74,7 +75,7 @@ http://localhost:8000/docs/index.html.
 6. **Never describe this product as based on any specific physical timer device.**
    It's "a study/focus timer in card form." That's the whole framing.
 7. **Web imports must not climb above the publish root.** The build flattens
-   `web/app.ts` → `docs/app.js` and rewrites `../core` → `./core`. On a subpath host
+   `web/*.ts` → `docs/*.js` and rewrites `../core` → `./core`. On a subpath host
    (Pages at `/timecards/`) a stray `../core` 404s and the whole UI goes unclickable.
    See `guidance/NODE-TS-GOTCHAS.md`; test by serving under a subpath.
 
@@ -86,4 +87,5 @@ http://localhost:8000/docs/index.html.
 | Add a storage backend (e.g. Supabase) | `guidance/EXTENDING.md`            |
 | Add an interface (Pi, Arduino, NFC)   | `guidance/INTERFACES.md`           |
 | Understand the timer state machine    | `guidance/TIMER.md`                |
+| Change the web UI                     | `guidance/ARCHITECTURE.md` (web map) |
 | Know the data shapes                  | `core/types.ts` (it's the spec)    |

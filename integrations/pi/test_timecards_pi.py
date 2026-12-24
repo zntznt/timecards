@@ -73,6 +73,36 @@ def test_read_nfc_uid_formats_bytes():
     assert tp.read_nfc_uid(NoTag()) is None
 
 
+def taps(reads):
+    """Feed (seconds, uid) reads through the gate; return the times that fired."""
+    gate, fired = None, []
+    for now, uid in reads:
+        gate, fire = tp.tap_gate(gate, uid, now)
+        if fire:
+            fired.append(now)
+    return fired
+
+
+def test_tap_gate_resting_tag_fires_once():
+    assert taps([(i * 0.3, "A") for i in range(50)]) == [0]
+    assert taps([(float(i), "A") for i in range(50)]) == [0]    # slow polls: each one runs Node
+
+
+def test_tap_gate_ignores_a_missed_read():
+    assert taps([(0, "A"), (0.3, None), (0.6, "A"), (0.9, "A")]) == [0]
+    assert taps([(0, "A"), (1, None), (2, "A")]) == [0]         # slow polls: one miss is no lift
+    assert taps([(0, "A"), (0.3, None), (0.6, "A"), (0.9, None), (1.2, "A")]) == [0]
+    assert taps([(0, "A"), (0.1, None), (0.2, None), (0.3, "A")]) == [0]   # two misses, too brief
+
+
+def test_tap_gate_lift_and_return_fires_again():
+    assert taps([(0, "A"), (0.3, None), (0.6, None), (0.9, "A"), (1.2, "A")]) == [0, 0.9]
+
+
+def test_tap_gate_different_tag_fires_at_once():
+    assert taps([(0, "A"), (0.3, "B"), (0.6, "B"), (0.9, "A")]) == [0, 0.3, 0.9]
+
+
 def test_try_init_nfc_returns_none_without_libs():
     # adafruit_pn532 isn't installed off-Pi → must return None, not raise.
     assert tp.try_init_nfc() is None

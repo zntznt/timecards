@@ -5,15 +5,17 @@
 // Usage:
 //   timecards new "Writing" [--category hobby] [--color "#e8a"]
 //   timecards cards                       list all cards
-//   timecards slot <id|name>              put a card in the device
-//   timecards slot --nfc <uid>            slot by NFC tag UID (hardware bridge)
+//   timecards tap <id|name>               tap a card: start it, or pause/resume it
+//   timecards tap --nfc <uid>             tap by NFC tag UID (hardware bridge)
+//   timecards slot <id|name>              put a card in the device without starting it
+//   timecards slot --nfc <uid>            slot by NFC tag UID
 //   timecards press [--down <mins>]       the big button (start/pause/resume/repeat)
 //   timecards stop                        freeze & keep the run (nothing saved yet)
 //   timecards finish                      bank the run to history
 //   timecards eject                       remove card from device
 //   timecards status                      what's slotted & running now
 //   timecards report [<id>]               total tracked time per card
-//   timecards nfc <id> <uid>              register an NFC tag to a card
+//   timecards nfc <id> <uid>|--clear      pair an NFC tag with a card, or unpair it
 //   timecards rm <id>                     delete a card + its history
 //
 // Add --json to any command to get a machine-readable object on stdout.
@@ -310,6 +312,12 @@ try {
       out(viewLine(v), v);
       break;
     }
+    case "tap": {
+      const nfc = pullOpt("--nfc");
+      const v = nfc ? await dev.tapByNfc(nfc) : await dev.tap(await resolveCardId(dev, need("tap <id|name>")));
+      out(viewLine(v), v);
+      break;
+    }
     case "press": case "button": {
       const down = pullOpt("--down");   // override: countdown for this session
       const up = pullFlag("--up");      // override: force stopwatch this session
@@ -389,10 +397,12 @@ try {
       break;
     }
     case "nfc": {
+      const clear = pullFlag("--clear");
+      const move = pullFlag("--move");
       const [id, uid] = [argv[0], argv[1]];
-      if (!id || !uid) die(`usage: timecards nfc <card-id> <tag-uid>`);
-      const card = await dev.registerNfc(await resolveCardId(dev, id), uid);
-      out(`registered tag ${uid} -> ${card.name}`, card);
+      if (!id || (!uid && !clear)) die(`usage: timecards nfc <card-id> <tag-uid> [--move] | nfc <card-id> --clear`);
+      const card = await dev.registerNfc(await resolveCardId(dev, id), clear ? null : uid, { move });
+      out(clear ? `unpaired ${card.name}` : `registered tag ${card.nfcUid} -> ${card.name}`, card);
       break;
     }
     case "export": {
@@ -459,7 +469,9 @@ CARDS
   config <id> [--deadline YYYY-MM-DD]            card-level: deadline / streak …
          [--since|--until] [--no-deadline] [--category X] [--color #abc]
   rm <id>                                        delete a card + its timers + history
-  nfc <id> <uid>                                 register an NFC tag to a card
+  nfc <id> <uid> [--move]                        pair an NFC tag with a card (--move takes
+                                                 it from the card that has it)
+  nfc <id> --clear                               unpair a card's tag
 
 TIMERS (a card holds up to ${MAX_TIMERS})
   timers [<card>]                                list a card's timers (▶ = active)
@@ -469,7 +481,9 @@ TIMERS (a card holds up to ${MAX_TIMERS})
   timer edit <card> <timer> [--name X] [--down <dur>|--up] [--alarm X]
 
 DEVICE
-  slot <id|name> | slot --nfc <uid>              put a card in the device
+  tap <id|name> | tap --nfc <uid>                tap a card on the reader: starts it; tap it
+                                                 again to pause / resume; another card takes over
+  slot <id|name> | slot --nfc <uid>              put a card in the device without starting it
   press [--down <dur>] [--up]                    the big button: start / pause / resume
                                                  (press when finished = repeat)
   stop                                           freeze & keep (pause, nothing saved)

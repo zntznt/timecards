@@ -8,7 +8,7 @@ rules. Then dive in here as needed:
 - **[TIMER.md](./TIMER.md)** — the state machine, the big-button mapping, the
   elapsed-time formula, the invariants to keep green.
 - **[INTERFACES.md](./INTERFACES.md)** — how to add a way to drive the device:
-  CLI, web, Raspberry Pi, Arduino, and the **NFC** tap-to-slot flow. Includes the
+  CLI, web, Raspberry Pi, Arduino, and the **NFC** tap flow. Includes the
   `--json` contract that hardware depends on.
 - **[EXTENDING.md](./EXTENDING.md)** — adding a storage backend; the full
   **Supabase "bring your own project"** plan for when cloud sync is wanted.

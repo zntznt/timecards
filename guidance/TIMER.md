@@ -82,10 +82,25 @@ One function maps the current state to the single action a press performs:
 | paused   | **resume**|
 | finished | **repeat** (via `device.press` → `repeat`) |
 | empty    | nothing   |
-| finished | nothing (use stop) |
 
 Every interface — CLI `press`, the web button, a physical Arduino button — calls
 this. Behavior stays identical everywhere because none of them re-decide it.
+
+## Tap (`device.tap`)
+
+Tapping a card on a reader is the product's main gesture: load the card if it isn't
+loaded, then press the big button.
+
+| tapped card | result |
+|-------------|--------|
+| any card, empty machine | loads, and starts its last-used timer |
+| the loaded card | whatever the big button does: pause, resume, or repeat when finished |
+| another card | the current timer is suspended; the new card starts, or resumes its held run |
+| another card, while locked | refused, nothing changes |
+| a card with no timers | loads, nothing to start |
+
+`slot()` loads without starting. `setNextTimer(card, timer)` picks what a card's next tap
+starts, without touching the running timer.
 
 ## Two modes
 
@@ -133,7 +148,8 @@ exception — the big button stays LIVE while locked**, so you can still start /
 resume / repeat the running session; the lock protects the surroundings, not the run
 itself. `repeat()` is live for the same reason (it *is* what the button does in the
 finished state, and the CLI calls it directly): with stop/reset/finish all frozen, a
-locked ringing countdown would otherwise have no exit but the lock latch. The lock toggle (`lock()`) always works — unlocking is the only way out.
+locked ringing countdown would otherwise have no exit but the lock latch. `tap()` follows both rules: the loaded card toggles, any
+other card is refused. The lock toggle (`lock()`) always works — unlocking is the only way out.
 (Earlier `press()` was also blocked, and earlier still slotting/ejecting cleared the
 lock; both let a stray action defeat the lock's purpose.)
 

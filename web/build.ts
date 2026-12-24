@@ -18,20 +18,21 @@ mkdirSync(join(out, "core"), { recursive: true });
 // rewrite imports. Auto-discover every core/*.ts EXCEPT the ones that can't run in
 // a browser (sqlite-store imports node:sqlite) or aren't shipped (*.test.ts). This
 // avoids the trap of forgetting to add a new core module to a hardcoded list.
-const webFiles = ["app.ts", "idb-store.ts"];
+const webFiles = readdirSync(join(root, "web"))
+  .filter(f => f.endsWith(".ts") && !f.endsWith(".test.ts") && f !== "build.ts");
 const coreFiles = readdirSync(join(root, "core"))
   .filter(f => f.endsWith(".ts") && !f.endsWith(".test.ts") && f !== "sqlite-store.ts");
 
-function transpile(srcPath: string, isWebEntry = false): string {
+function transpile(srcPath: string, isWeb = false): string {
   const ts = readFileSync(srcPath, "utf8");
   const js = stripTypeScriptTypes(ts, { mode: "strip" });
   // Rewrite relative .ts specifiers -> .js (browsers require explicit .js extensions).
-  let out = js.replace(/(from\s+["'][^"']+?)\.ts(["'])/g, "$1.js$2");
-  // Web entry files live in web/ (so they import ../core), but the build FLATTENS
+  let out = js.replace(/((?:from|import)\s+["'][^"']+?)\.ts(["'])/g, "$1.js$2");
+  // Web modules live in web/ (so they import ../core), but the build FLATTENS
   // them to the publish root (docs/app.js) next to docs/core/. After flattening,
   // ../core climbs above the publish root — fatal on a subpath host like GitHub
   // Pages (zntznt.com/timecards/). Rewrite ../core -> ./core so it resolves.
-  if (isWebEntry) out = out.replace(/(from\s+["'])\.\.\/core\//g, "$1./core/");
+  if (isWeb) out = out.replace(/(from\s+["'])\.\.\/core\//g, "$1./core/");
   return out;
 }
 

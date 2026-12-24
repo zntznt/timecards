@@ -20,12 +20,20 @@ so it can't disagree with the app. The host and CLI share `~/.timecards/data.db`
 |-----------|------|---------|
 | Arduino → host | `PRESS`    | tap → `timecards press` |
 | Arduino → host | `HOLD`     | hold 1.5s → `timecards stop` |
-| Arduino → host | `NFC:04a2b1c3` | tag tapped → `timecards slot --nfc 04:A2:B1:C3` |
+| Arduino → host | `TAP:04a2b1c3` | tag tapped → `timecards tap --nfc 04:A2:B1:C3` |
+| Arduino → host | `DOWN`     | button went down (host ignores; `PRESS` follows on release) |
+| Arduino → host | `NFC:04a2b1c3` | older sketches → `timecards slot --nfc 04:A2:B1:C3` (load only) |
 | Arduino → host | `READY` / `ERR:*` | startup / error (host ignores) |
 | host → Arduino | `LED:running\|paused\|finished\|ready\|empty` | drive the status LED |
 
 LED: **solid** = running, **slow blink** = paused/ready, **fast blink** = finished
 (alarm), **off** = empty.
+
+`TAP:` is sent once per touch, however long the tag rests on the reader; lift it for about
+0.6 s to tap again.
+
+**Updating from an older sketch:** reflash to get tap-to-start. Until you do, the old
+`NFC:` line keeps loading a card without starting it, exactly as before.
 
 ## 1. Flash the Arduino
 
@@ -64,14 +72,15 @@ first port). Hard-code `path` in `bridge.js` if detection picks the wrong one.
 
 ## 3. Register NFC tags (optional)
 
-Tap a tag while the bridge runs — it logs `NFC:… -> timecards slot --nfc …`. Register
+Tap a tag while the bridge runs — it logs `TAP:… -> timecards tap --nfc …`. Register
 that UID to a card once:
 
 ```bash
 node ~/timecards/cli/timecards.ts nfc <card-id> 04:A2:B1:C3
 ```
 
-Now tapping that tag slots the card.
+Now tapping that tag starts the card's timer. Tap it again to pause or resume; tapping
+another card pauses this one and starts that one.
 
 ## Test the bridge logic (no hardware)
 

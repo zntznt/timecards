@@ -1,0 +1,333 @@
+// The printer: today's receipt, the detailed statement and the Setup sheet, all
+// feeding from the one mouth along the machine's top edge.
+
+import { dev } from "./state.js";
+import { $, el, isoDate, reducedMotion, shortDur } from "./ui.js";
+import { sndClick, sndCut, sndPrint, sndTick } from "./sound.js";
+import { fillSettings } from "./settings.js";
+import { fmtDuration } from "./core/format.js";
+import { elapsed } from "./core/timer.js";
+import * as Stats from "./core/stats.js";
+
+// ── THE PRINTER (from the mock, faithfully) ─────────────────────
+// One mouth, one paper out at a time: a paper that is out is always cut first.
+// A print freezes the app's data onto the paper at THAT moment; the at-rest stub
+// hides while a paper is out (it has BECOME the paper) and feeds back after a cut.
+const elPrinter = $("printer");
+const elPaperReport = $("paper-report");
+const elPaperSettings = $("paper-settings");
+const elPaperDetailed = $("paper-detailed");
+const elStub = elPrinter.querySelector(".pr-stub")               ;
+                                                    
+let paperOut                   = null;
+export const isPaperOut = () => paperOut !== null;
+let printBusy = false;
+const paperEl = (k           ) =>
+  k === "report" ? elPaperReport : k === "settings" ? elPaperSettings : elPaperDetailed;
+
+function randTilt()         { // a cut sheet drifts with a small random tilt — light paper
+  const deg = 2 + Math.random() * 4;
+  return (Math.random() < 0.5 ? -deg : deg).toFixed(2) + "deg";
+}
+function feedStubBack(done            ) {
+  elPrinter.classList.remove("paper-is-out");
+  if (reducedMotion()) { done(); return; }
+  elStub.classList.remove("feeding"); void elStub.offsetWidth; elStub.classList.add("feeding");
+  sndPrint();
+  elStub.addEventListener("animationend", () => { elStub.classList.remove("feeding"); done(); }, { once: true });
+}
+async function printPaper(kind           ) {
+  printBusy = true;
+  try {
+    if (kind === "report") await renderStats();     // freeze the data onto the paper NOW
+    else if (kind === "detailed") await renderDetailed();
+    else fillSettings();
+  } catch (e) {
+    // A storage failure while composing the paper must not leave the printer jammed:
+    // printBusy stuck true blocks every print key — including SETUP, the only way
+    // back to the sync settings that may have caused it.
+    console.error("print failed", e);
+    printBusy = false;
+    elPrinter.classList.remove("printing", "paper-is-out");
+    return;
+  }
+  elPrinter.classList.add("printing", "paper-is-out");
+  window.scrollTo({ top: 0 });   // the mouth is at the top; show the paper leaving it
+  const el = paperEl(kind);
+  el.hidden = false;
+  el.classList.remove("cut");
+  el.classList.remove("spooling"); void el.offsetWidth; el.classList.add("spooling");
+  sndPrint();
+  setTimeout(() => { elPrinter.classList.remove("printing"); paperOut = kind; ready(); }, 750);
+}
+function cutPaper() {
+  if (!paperOut) return;
+  printBusy = true;
+  const el = paperEl(paperOut);
+  sndCut();
+  if (reducedMotion()) {
+    el.hidden = true; el.classList.remove("spooling");
+    paperOut = null; feedStubBack(ready);
+    return;
+  }
+  el.style.setProperty("--fall-tilt", randTilt());
+  el.classList.remove("spooling");
+  el.classList.add("cut");
+  el.addEventListener("animationend", () => {
+    el.hidden = true;
+    el.classList.remove("cut", "spooling");
+    paperOut = null;
+    feedStubBack(ready);
+  }, { once: true });
+}
+// A key pressed while paper is still moving is remembered, not swallowed.
+let next                   = null;
+function ready() {
+  printBusy = false;
+  const kind = next; next = null;
+  if (kind) act(kind);
+}
+/** The same key again cuts the paper; another key cuts it and prints its own. */
+function act(kind           ) {
+  if (printBusy) { next = kind; return; }
+  if (!paperOut) { printPaper(kind); return; }
+  if (paperOut !== kind) next = kind;
+  cutPaper();
+}
+function pressPrintKey(kind           ) { sndClick(); act(kind); }
+$("print-report").onclick = () => pressPrintKey("report");
+$("print-detailed").onclick = () => pressPrintKey("detailed");
+$("print-settings").onclick = () => pressPrintKey("settings");
+// the printed ✂ CUT buttons on the papers themselves
+document.querySelectorAll                   ("[data-cut]").forEach(b => {
+  b.onclick = () => { if (!printBusy && paperOut) cutPaper(); };
+});
+
+// ── the DETAILED report: overview / one page per card / session log ──
+let pdPage = 1;
+let pdPageEls                = [];
+function pdRow(label        , value        )              {
+  const r = el("div", "p-row");
+  r.append(el("span", "", label), el("b", "", value));
+  return r;
+}
+function showPdPage(n        ) {
+  pdPage = Math.max(1, Math.min(pdPageEls.length, n));
+  const host = $("pd-pages"); host.innerHTML = "";
+  if (pdPageEls[pdPage - 1]) host.appendChild(pdPageEls[pdPage - 1]);
+  $("pd-pgno").textContent = String(pdPage);
+  $("pd-pgtotal").textContent = String(pdPageEls.length);
+  ($("pd-prev")                     ).disabled = pdPage === 1;
+  ($("pd-next")                     ).disabled = pdPage === pdPageEls.length;
+}
+$("pd-prev").onclick = () => { sndTick(); showPdPage(pdPage - 1); };
+$("pd-next").onclick = () => { sndTick(); showPdPage(pdPage + 1); };
+
+async function renderDetailed() {
+  const { sessions, cards, timers, now } = await dev.statsData();
+  const d = new Date(now);
+  $("pd-stamp").textContent = `${isoDate(now)}  ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const pages                = [];
+  const st = Stats.streaks(sessions, now);
+  const total = Stats.totalMs(sessions, now);
+  const sparse = sessions.length < 10 || st.activeDays < 7;   // young accounts get honesty, not noise
+
+  const cols = (data                                                     ) => {
+    const host = el("div", "pd-cols");
+    const max = Math.max(1, ...data.map(x => x.ms));
+    for (const x of data) {
+      const col = el("div", "pd-col" + (x.hot ? " hot" : ""));
+      const bar = document.createElement("i");
+      bar.style.height = `${Math.round((x.ms / max) * 100)}%`;
+      col.append(bar, el("b", "", x.label));
+      host.appendChild(col);
+    }
+    return host;
+  };
+
+  // ── page 1: SUMMARY — the account header ──
+  const p1 = el("div", "");
+  p1.appendChild(el("h3", "p-lbl", "SUMMARY"));
+  const since = sessions.length ? isoDate(Math.min(...sessions.map(x => x.startedAt))) : "—";
+  let longestMs = 0, longestAt = 0;
+  for (const sn of sessions) { const ms = elapsed(sn, now); if (ms > longestMs) { longestMs = ms; longestAt = sn.startedAt; } }
+  p1.append(
+    pdRow("SINCE", since),
+    pdRow("TOTAL TRACKED", shortDur(total)),
+    pdRow("SESSIONS", String(sessions.length)),
+    pdRow("ACTIVE DAYS", String(st.activeDays)),
+    pdRow("AVG / ACTIVE DAY", shortDur(total / Math.max(1, st.activeDays))),
+    pdRow("AVG SESSION", shortDur(total / Math.max(1, sessions.length))),
+    pdRow("LONGEST SESSION", longestMs ? `${fmtDuration(longestMs)} (${isoDate(longestAt)})` : "—"),
+    pdRow("STREAK", `${st.current} DAYS`),
+    pdRow("BEST STREAK", `${st.longest} DAYS`),
+  );
+  pages.push(p1);
+
+  // ── page 2: RHYTHM — when the practice happens ──
+  const p2 = el("div", "");
+  p2.appendChild(el("h3", "p-lbl", "RHYTHM"));
+  if (sparse) {
+    p2.appendChild(el("div", "pd-note", "not enough data yet ・ keep tracking"));
+  } else {
+    const WD = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+    const wd = new Array(7).fill(0);
+    const HB = ["0-4", "4-8", "8-12", "12-16", "16-20", "20-24"];
+    const hb = new Array(6).fill(0);
+    for (const sn of sessions) {
+      const t = new Date(sn.startedAt); const ms = elapsed(sn, now);
+      wd[(t.getDay() + 6) % 7] += ms;
+      hb[Math.min(5, Math.floor(t.getHours() / 4))] += ms;
+    }
+    const topWd = wd.indexOf(Math.max(...wd)), topHb = hb.indexOf(Math.max(...hb));
+    p2.appendChild(cols(WD.map((label, i) => ({ label, ms: wd[i], hot: i === topWd }))));
+    p2.appendChild(el("h3", "p-lbl", "TIME OF DAY"));
+    p2.appendChild(cols(HB.map((label, i) => ({ label, ms: hb[i], hot: i === topHb }))));
+    const HBN = ["NIGHT", "DAWN", "MORNING", "AFTERNOON", "EVENING", "LATE"];
+    p2.appendChild(el("div", "pd-note", `MOST ACTIVE: ${WD[topWd]} ・ ${HBN[topHb]}`));
+  }
+  pages.push(p2);
+
+  // ── page 3: TREND — is it growing? ──
+  const p3 = el("div", "");
+  p3.appendChild(el("h3", "p-lbl", "TREND ・ 8 WEEKS"));
+  if (sparse) {
+    p3.appendChild(el("div", "pd-note", "not enough data yet ・ keep tracking"));
+  } else {
+    const weekStart = (ms        ) => {
+      const w = new Date(ms); w.setHours(0, 0, 0, 0);
+      w.setDate(w.getDate() - ((w.getDay() + 6) % 7));
+      return w.getTime();
+    };
+    const thisWk = weekStart(now);
+    const WEEK = 7 * 24 * 3600 * 1000;
+    const weeks = new Array(8).fill(0);
+    for (const sn of sessions) {
+      const idx = Math.round((thisWk - weekStart(sn.startedAt)) / WEEK);
+      if (idx >= 0 && idx < 8) weeks[7 - idx] += elapsed(sn, now);
+    }
+    p3.appendChild(cols(weeks.map((ms, i) => ({ label: i === 7 ? "NOW" : `-${7 - i}W`, ms, hot: i === 7 }))));
+    const delta = weeks[6] > 0 ? Math.round(((weeks[7] - weeks[6]) / weeks[6]) * 100) : null;
+    p3.appendChild(el("div", "pd-note",
+      delta === null ? "THIS WEEK (in progress)" : `THIS WEEK vs LAST: ${delta >= 0 ? "+" : ""}${delta}% (in progress)`));
+  }
+  pages.push(p3);
+
+  // ── page 4: ALLOCATION — where the time goes, and where it's drifting ──
+  const p4 = el("div", "");
+  p4.appendChild(el("h3", "p-lbl", "ALLOCATION"));
+  const wkStartMs = (() => { const w = new Date(now); w.setHours(0,0,0,0); w.setDate(w.getDate() - ((w.getDay() + 6) % 7)); return w.getTime(); })();
+  const byCard = Stats.totalsByCard(sessions, cards, timers, now);
+  const wkByCard = new Map                ();
+  for (const sn of sessions) if (sn.startedAt >= wkStartMs)
+    wkByCard.set(sn.cardId, (wkByCard.get(sn.cardId) ?? 0) + elapsed(sn, now));
+  if (!byCard.length) p4.appendChild(el("div", "pd-note", "no tracked time yet"));
+  for (const c of byCard) {
+    const pct = total ? Math.round((c.ms / total) * 100) : 0;
+    const head = el("div", "bd-card-head");
+    const bar = document.createElement("u"); const fill = document.createElement("i");
+    fill.style.width = `${pct}%`; bar.appendChild(fill);
+    head.append(el("span", "", c.name), bar, el("b", "", `${pct}% ・ wk ${shortDur(wkByCard.get(c.id) ?? 0)}`));
+    p4.appendChild(head);
+  }
+  pages.push(p4);
+
+  // ── pages 5+: the LOG, grouped by day, chunked ──
+  const recents = Stats.recent(sessions, cards, timers, now, 60);
+  const chunks                        = [];
+  for (let i = 0; i < recents.length; i += 12) chunks.push(recents.slice(i, i + 12));
+  if (!chunks.length) {
+    const pl = el("div", "");
+    pl.append(el("h3", "p-lbl", "SESSION LOG"), el("div", "pd-note", "no sessions yet"));
+    pages.push(pl);
+  }
+  chunks.forEach((chunk, ci) => {
+    const pl = el("div", "");
+    pl.appendChild(el("h3", "p-lbl", `SESSION LOG (${ci + 1}/${chunks.length})`));
+    let lastDay = "";
+    for (const r of chunk) {
+      const day = isoDate(r.session.startedAt);
+      if (day !== lastDay) { lastDay = day; pl.appendChild(el("div", "pd-day", day)); }
+      const when = new Date(r.session.startedAt);
+      const sub = el("div", "pd-sub");
+      sub.append(
+        el("span", "", `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}  ${r.cardName}/${r.timerName}`),
+        el("span", "", fmtDuration(r.ms)),
+      );
+      pl.appendChild(sub);
+    }
+    pages.push(pl);
+  });
+
+  pdPageEls = pages;
+  showPdPage(1);
+}
+
+// ── stats rendering ─────────────────────────────────────────────
+async function renderStats() {
+  const { sessions, cards, timers, now } = await dev.statsData();
+  const d = new Date(now);
+  $("s-stamp").textContent = `${isoDate(now)}  ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
+  const today = sessions.filter(sn => sn.startedAt >= dayStart.getTime())
+    .sort((a, b) => a.startedAt - b.startedAt);
+  const cardName = new Map(cards.map(c => [c.id, c.name]));
+  const timerName = new Map(timers.map(t => [t.id, t.name]));
+
+  // today's sessions are the receipt's LINE ITEMS
+  const items = $("s-items"); items.innerHTML = "";
+  for (const sn of today) {
+    const li = el("li", "recent-item");
+    li.append(el("span", "", `${cardName.get(sn.cardId) ?? sn.cardId} / ${timerName.get(sn.timerId) ?? "(deleted)"}`),
+              el("span", "r-ms", fmtDuration(elapsed(sn, now))));
+    items.appendChild(li);
+  }
+  // a live run is on the tape too, marked — the receipt must agree with the LCD
+  const v = await dev.view();
+  const live = v.card && v.timer && (v.state === "running" || v.state === "paused" || v.state === "finished")
+    ? v.elapsedMs : 0;
+  if (live) {
+    const li = el("li", "recent-item r-live");
+    li.append(el("span", "", `▸ ${v.card .name} / ${v.timer .name} (running)`),
+              el("span", "r-ms", fmtDuration(live)));
+    items.appendChild(li);
+  }
+  if (!today.length && !live) items.appendChild(el("li", "stats-empty", "no sessions yet today"));
+
+  $("s-count").textContent = String(today.length + (live ? 1 : 0));
+  const totalToday = today.reduce((a, sn) => a + elapsed(sn, now), 0) + live;
+  $("s-total").textContent = fmtDuration(totalToday);
+
+  // BY CARD — today only
+  const bd = $("s-breakdown"); bd.innerHTML = "";
+  const perCard = new Map                ();
+  for (const sn of today) perCard.set(sn.cardId, (perCard.get(sn.cardId) ?? 0) + elapsed(sn, now));
+  if (live && v.card) perCard.set(v.card.id, (perCard.get(v.card.id) ?? 0) + live);
+  const rows = [...perCard.entries()].sort((a, b) => b[1] - a[1]);
+  if (!rows.length) bd.appendChild(el("div", "stats-empty", "—"));
+  const maxCard = rows[0]?.[1] || 1;
+  for (const [cid, ms] of rows) {
+    const head = el("div", "bd-card-head");
+    const bar = document.createElement("u"); const fill = document.createElement("i");
+    fill.style.width = `${Math.round((ms / maxCard) * 100)}%`; bar.appendChild(fill);
+    head.append(el("span", "", cardName.get(cid) ?? cid), bar, el("b", "", shortDur(ms)));
+    bd.appendChild(head);
+  }
+
+  // context strip: the 14-day bars
+  const chart = $("s-chart"); chart.innerHTML = "";
+  const days = Stats.byDay(sessions, now, 14);
+  const maxDay = Math.max(1, ...days.map(x => x.ms));
+  const todayKey = days[days.length - 1].day;
+  for (const x of days) {
+    const bar = document.createElement("i");
+    bar.style.height = `${Math.round((x.ms / maxDay) * 100)}%`;
+    if (x.day === todayKey) bar.className = "hot";
+    chart.appendChild(bar);
+  }
+
+  // the loyalty line
+  const st = Stats.streaks(sessions, now);
+  $("s-loyalty").textContent = `STREAK ${st.current} DAYS 🔥 ・ BEST ${st.longest}`;
+}

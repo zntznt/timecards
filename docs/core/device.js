@@ -22,6 +22,13 @@ export function slugify(name        )         {
   return base || "card";
 }
 
+/** One spelling per tag: "04a2b1c3" / "04-a2-b1-c3" -> "04:A2:B1:C3". Anything that
+ *  isn't a hex UID is kept as typed. */
+export function normalizeNfcUid(uid        )         {
+  const hex = uid.replace(/[\s:-]/g, "");
+  return /^([0-9a-f]{2})+$/i.test(hex) ? hex.toUpperCase().match(/../g) .join(":") : uid.trim();
+}
+
 /** A sensible auto-name for a new timer from its config. */
 export function defaultTimerName(mode           , targetMs               )         {
   if (mode === "up") return "Stopwatch";
@@ -100,11 +107,26 @@ export class Device {
     return updated;
   }
 
-  async registerNfc(id        , nfcUid        )                {
+  /** Pair a tag with a card, or unpair with null. A tag drives exactly one card, so
+   *  one already paired elsewhere throws unless `move` says to take it from that card. */
+  async registerNfc(id        , uid               , opts                     = {})                {
     const card = await this.requireCard(id);
+    const nfcUid = uid === null ? null : normalizeNfcUid(uid);
+    if (nfcUid === "") throw new Error("The tag id is empty");
+    const holder = uid === null ? null : await this.cardByNfc(uid);
+    if (holder && holder.id !== id) {
+      if (!opts.move) throw new Error(`Tag ${nfcUid} is already paired with "${holder.name}"`);
+      await this.store.updateCard({ ...holder, nfcUid: null });
+    }
     const updated = { ...card, nfcUid };
     await this.store.updateCard(updated);
     return updated;
+  }
+
+  /** Normalized spelling first, then as given: tags stored before normalizing existed
+   *  keep matching. */
+          async cardByNfc(uid        )                       {
+    return await this.store.getCardByNfc(normalizeNfcUid(uid)) ?? await this.store.getCardByNfc(uid);
   }
 
   /** Delete a card, its timers, and its history. Clears the slot first if slotted.
@@ -210,7 +232,32 @@ export class Device {
     return this.view();
   }
 
+  /** Choose which timer a card's next tap starts. On the loaded card that is
+   *  switchTimer(); on any other card it leaves the running timer alone. */
+  async setNextTimer(cardId        , timerId        )                    {
+    const card = await this.requireCard(cardId);
+    const timer = await this.requireTimer(timerId);
+    if (timer.cardId !== cardId) throw new Error(`Timer "${timer.name}" is not on card "${cardId}"`);
+    if ((await this.store.getSlot()).cardId === cardId) return this.switchTimer(timerId);
+    await this.store.updateCard({ ...card, lastTimerId: timerId });
+    return this.view();
+  }
+
   // ── The slot ───────────────────────────────────────────────────
+
+  /** Tap a card on the reader: load it if it isn't loaded, then press the big button.
+   *  So a new card starts (holding the previous one), and the loaded card toggles.
+   *  While locked, another card is refused but the loaded one stays live, like press(). */
+  async tap(cardId        )                    {
+    const v = await this.slot(cardId);
+    return v.card?.id === cardId ? this.press() : v;
+  }
+
+  /** Tap by tag. An unknown tag changes nothing. */
+  async tapByNfc(uid        )                    {
+    const card = await this.cardByNfc(uid);
+    return card ? this.tap(card.id) : this.view();
+  }
 
   /** Put a card into the device. Suspends the previous card's active timer (held),
    *  loads this card's last-used timer. Ignored while locked: the lock holds the
@@ -232,7 +279,7 @@ export class Device {
   }
 
   async slotByNfc(nfcUid        )                    {
-    const card = await this.store.getCardByNfc(nfcUid);
+    const card = await this.cardByNfc(nfcUid);
     if (!card) return this.view();
     return this.slot(card.id);
   }

@@ -2,7 +2,7 @@
 """timecards — Raspberry Pi driver.
 
 Turns a Pi into the physical "device": one button is the big button, an LED
-shows state, and (optionally) a PN532 NFC reader slots a card when you tap a tag.
+shows state, and (optionally) a PN532 NFC reader runs a card's timer when you tap it.
 
 This script is pure GLUE. It never reimplements timer logic — it shells out to
 the timecards CLI and reads one line of JSON back. The CLI + ~/.timecards/data.db
@@ -10,7 +10,7 @@ remain the single source of truth, so the Pi can never disagree with the app.
 
   Button (tap)      -> timecards press     (start / pause / resume / repeat)
   Button (hold 1.5s)-> timecards stop      (save the session)
-  NFC tag tapped    -> timecards slot --nfc <uid>
+  NFC tag tapped    -> timecards tap --nfc <uid>   (start / pause / resume that card)
   LED               <- timecards status --json   (running=on, paused=blink slow,
                                                   finished=blink fast, else off)
 
@@ -33,6 +33,7 @@ LED_PIN = 27             # BCM pin for the status LED (through a resistor to GND
 HOLD_SECONDS = 1.5       # button hold time that means "stop"
 POLL_SECONDS = 0.25      # how often to refresh the LED from CLI state
 NFC_POLL_SECONDS = 0.3   # how often to scan for an NFC tag
+REARM_SECONDS = 0.6      # a tag must be gone this long before it can tap again
 
 # ── CLI bridge ──────────────────────────────────────────────────────
 def cli(*args, want_json=False):
@@ -75,6 +76,19 @@ def led_pattern(state: str):
     }.get(state, (0.0, 1.0))      # empty/unknown -> off
 
 
+# ── Tap gate: one touch = one tap ───────────────────────────────────
+# A tap toggles the timer, so a resting tag or a glitched read must not count twice.
+def tap_gate(gate, uid, now):
+    """Feed one reader poll; returns (gate, fire). Start with gate=None.
+    The same tag re-arms after at least two misses in a row spanning REARM_SECONDS.
+    Time alone won't do: each poll runs Node, so on a slow Pi one miss can look long."""
+    held, gone_since, misses = gate or (None, None, 0)
+    if uid is None:
+        return (held, now if misses == 0 else gone_since, misses + 1), False
+    lifted = misses >= 2 and now - gone_since >= REARM_SECONDS
+    return (uid, None, 0), uid != held or lifted
+
+
 # ── Main loop ───────────────────────────────────────────────────────
 def main():
     # GPIO is imported here so the module can be unit-tested off-Pi.
@@ -104,14 +118,14 @@ def main():
 
     nfc = try_init_nfc()
     if nfc:
-        print("[timecards] NFC reader ready — tap a tag to slot its card")
+        print("[timecards] NFC reader ready — tap a tag to run its card")
     else:
         print("[timecards] no NFC reader — button + LED only")
 
     print(f"[timecards] driving CLI: {' '.join(CLI)}")
     print("[timecards] running. Ctrl-C to quit.")
 
-    last_uid = None
+    gate = None
     last_nfc_scan = 0.0
     blink_phase = 0.0
     try:
@@ -123,17 +137,15 @@ def main():
             blink_phase = (blink_phase + POLL_SECONDS) % cycle if cycle else 0
             led.value = 1 if (cycle and blink_phase < on_frac * cycle) else 0
 
-            # NFC scan (rate-limited; ignore repeats of the same tag held on the reader).
+            # NFC scan (rate-limited; the gate turns polls into single taps).
             now = time.monotonic()
             if nfc and now - last_nfc_scan >= NFC_POLL_SECONDS:
                 last_nfc_scan = now
                 uid = read_nfc_uid(nfc)
-                if uid and uid != last_uid:
-                    last_uid = uid
-                    print(f"[timecards] tag {uid} -> slot")
-                    cli("slot", "--nfc", uid)
-                elif not uid:
-                    last_uid = None              # tag lifted; allow re-tap
+                gate, fire = tap_gate(gate, uid, now)
+                if fire:
+                    print(f"[timecards] tag {uid} -> tap")
+                    cli("tap", "--nfc", uid)
 
             time.sleep(POLL_SECONDS)
     except KeyboardInterrupt:

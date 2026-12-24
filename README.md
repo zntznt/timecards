@@ -3,16 +3,16 @@
 > Remember study timers? They're back! In card form.
 
 Make **cards** for the things you give time to — Writing, Cooking, Crocheting,
-Work, Studying, anything. Slot one card into the device, hit the big button to
-start, pause, and resume. Each card keeps its own time, separately. Swap a card →
-its data swaps in.
+Work, Studying, anything. Tap a card on the device and its timer starts. Tap
+it again to pause or resume; tap another and that one takes over. The big button does the
+same for the card that's in. Each card keeps its own time, separately.
 
 Each card can be an open **stopwatch** or a **countdown** (with a **chime / blip /
 silent alarm** when it hits zero, and one-press **repeat** to run the same round
 again), can carry a **deadline or streak** ("42 days left", "day 17"), and you can
-**lock** the device so a stray tap won't stop your session (the big button stays live —
-the lock freezes the setup around your run, not the run). A **stats** view shows
-totals, a daily chart, streaks, and recent sessions. The web app's SETUP sheet
+**lock** the device so a stray tap can't swap your card (the big button and the card
+that's in stay live — the lock freezes the setup around your run, not the run). A **stats** view shows
+totals, a daily chart, streaks, and recent sessions. The web app's Setup sheet
 **exports and imports** your whole dataset as one JSON file, so a browser that clears
 its storage can't take your history with it.
 
@@ -29,12 +29,17 @@ node web/build.ts
 python3 -m http.server 8000   # then open http://localhost:8000/docs/index.html
 ```
 
+Drag a card onto the pad, or click it and it flies there. The folded corner turns a card
+over: its record, its timers, and edit. Space is the big button.
+
 **Command line:**
 ```bash
 node cli/timecards.ts new "Hobby"                       # creates a card (+ a stopwatch)
 node cli/timecards.ts timer add hobby "Pomodoro" --down 25 --alarm blip
 node cli/timecards.ts timers hobby                      # list the card's timers
-node cli/timecards.ts slot hobby
+node cli/timecards.ts tap hobby                         # start it; again to pause/resume
+node cli/timecards.ts nfc hobby 04:A2:B1:C3             # pair a tag, then: tap --nfc <uid>
+node cli/timecards.ts slot hobby                        # load it without starting
 node cli/timecards.ts press                             # big button: start/pause/resume
 node cli/timecards.ts timer switch pomodoro             # suspends one, resumes the other
 node cli/timecards.ts lock                              # freeze the button; `unlock` to release

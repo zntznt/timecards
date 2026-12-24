@@ -30,7 +30,7 @@ or a concrete adapter — that's what keeps it portable.
   optional `deadline` (day-count), and `lastTimerId` (which timer loads on slot).
   A card OWNS a list of timers. Cards are the user's deck.
 - **Timer** — a reusable timer config *inside* a card: name + mode (stopwatch/
-  countdown) + duration + alarm. A card holds up to `MAX_TIMERS` (10) of them
+  countdown) + duration + alarm. A card holds up to `MAX_TIMERS` (4) of them
   (e.g. 5 countdowns + 2 stopwatches). Each timer carries its OWN in-progress
   session (`liveSession`) — this is what makes switching timers suspend/resume.
 - **Session** — one tracked stretch of time against a *specific timer* on a card.
@@ -79,7 +79,33 @@ startedAt - pausedMs - currentPause`. Consequences:
 | `core/*.test.ts`        | Runnable self-checks (`npm test`). Run after any `core/` edit.|
 | `cli/timecards.ts`      | The CLI. Big button from a terminal; `--json` for hardware.  |
 | `web/idb-store.ts`      | `Storage` over IndexedDB. Browser only.                     |
-| `web/app.ts`            | The web UI logic.                                           |
-| `web/index.html`,`app.css` | Web shell + styling (simple now; full design later).     |
+| `web/*.ts`              | The web UI. See the web map below.                           |
+| `web/index.html`,`app.css` | Its markup and styling.                                  |
 | `web/build.ts`          | Zero-dep build → `docs/` for GitHub Pages.                  |
 | `docs/`                 | Built web app. Served by GitHub Pages (main /docs).         |
+
+## The web map
+
+The web UI is one machine built around a reader pad, with the user's cards fanned below.
+Design: `design/2026-12-24-tap-ui-design.md`.
+
+| Module in `web/`  | Role                                                                 |
+|-------------------|----------------------------------------------------------------------|
+| `app.ts`          | Entry. Wires the full repaint and starts it.                         |
+| `state.ts`        | Picks the store, owns the one `Device` and the last `SlotView`.      |
+| `tap.ts`          | `performTap()`: the only way to tap a card. Taps are queued.         |
+| `motion.ts`       | Drag, flight, the pad's pull and contact.                            |
+| `physics.ts`      | Pure spring and contact maths. Tested by `physics.test.ts`.          |
+| `hand.ts`         | The fanned hand. Updates cards in place, never rebuilds them.        |
+| `card-face.ts`    | Foil, texture, emblem and stars, shared by everything that draws art. |
+| `machine.ts`      | Screen, pad state, button, timer keys, lock, and the 10 Hz tick.     |
+| `held-card.ts`    | A card turned over: record, timers and the timer form.               |
+| `card-editor.ts`, `paper.ts`, `settings.ts`, `undo.ts`, `sound.ts`, `ui.ts` | What they say. |
+
+Three rules keep it honest:
+
+- **The core call happens at contact and never waits for an animation**, and the screen
+  only ever renders a `SlotView`. An interrupted animation can't leave a wrong state.
+- **What flies is a copy.** The real card stays in the hand, hidden, so a repaint, a delete
+  or a cancelled gesture can't strand it.
+- **New ways to tap** (a phone's NFC, a USB reader) call `flyTap()` or `performTap()`.

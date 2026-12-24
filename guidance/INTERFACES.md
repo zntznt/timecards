@@ -7,13 +7,13 @@ same thing: construct a `Device` with a `Storage` adapter, then call its methods
 import { Device } from "../core/device.ts";
 import { SqliteStore } from "../core/sqlite-store.ts"; // or IdbStore in a browser
 const dev = new Device(new SqliteStore());
-await dev.slot("writing");
+await dev.tap("writing"); // tap a card: start it, or pause / resume it
 await dev.press();      // start / pause / resume — the big button
 console.log(await dev.view());
 ```
 
 `Device` is the entire surface: `createCard, listCards, getCard, renameCard,
-registerNfc, deleteCard, slot, slotByNfc, eject, press, stop, view, listSessions,
+registerNfc, deleteCard, setNextTimer, tap, tapByNfc, slot, slotByNfc, eject, press, stop, view, listSessions,
 totalMs`. That's it.
 
 ## The machine bridge: the CLI is the API
@@ -25,7 +25,7 @@ can drive timecards:
 ```bash
 timecards press  --json     # {"state":"running","elapsedMs":12000,...}
 timecards status --json
-timecards slot --nfc 04:A2:B1:C3 --json
+timecards tap --nfc 04:A2:B1:C3 --json
 ```
 
 ### Raspberry Pi (recommended hardware host) — BUILT
@@ -33,7 +33,7 @@ timecards slot --nfc 04:A2:B1:C3 --json
 A working reference driver ships in **`integrations/pi/`** (`timecards_pi.py` +
 README + an off-Pi self-check). It's pure glue: a GPIO button (tap = `press`, hold =
 `stop`), a status LED driven from `status --json`, and an optional PN532-over-I2C NFC
-reader that calls `slot --nfc <uid>` on tap (degrades to button-only if absent). It
+reader that calls `tap --nfc <uid>` on tap (degrades to button-only if absent). It
 shells out to the CLI — never reimplements timer logic — so it can't drift from the
 app. See `integrations/pi/README.md` for wiring + systemd autostart.
 
@@ -47,20 +47,26 @@ An Arduino can't run Node. Put a Pi (or any computer) in the middle: Arduino rea
 the button / NFC and sends a line over USB serial; a tiny host script maps serial
 messages to `timecards` commands. The Arduino is the sensor; the host is the bridge.
 
-## NFC — slotting a card by tapping a tag (amiibo-style)
+## NFC — running a card by tapping a tag (amiibo-style)
 
 The data model is **already NFC-ready**: every `Card` has an `nfcUid` field, and
-`Storage` has `getCardByNfc`. The flow when hardware arrives:
+`Storage` has `getCardByNfc`. The flow:
 
 1. **Register** a tag to a card once: `timecards nfc <card-id> <tag-uid>`
-   (or `dev.registerNfc(id, uid)`).
+   (or `dev.registerNfc(id, uid)`). Tag ids are stored as uppercase, colon-separated hex
+   whatever spelling came in. A tag drives one card: pairing it with a second one is an
+   error unless you pass `--move`. `timecards nfc <card-id> --clear` unpairs.
 2. **Reader loop** (PN532 over I2C/SPI, or a USB reader like ACR122U) reads the
-   tag UID on tap and calls `timecards slot --nfc <uid>` (or `dev.slotByNfc(uid)`).
-3. The matching card swaps into the slot; its data is now active. Unknown tag →
+   tag UID on tap and calls `timecards tap --nfc <uid>` (or `dev.tapByNfc(uid)`).
+3. The matching card starts, pauses or resumes (see "Tap" in `TIMER.md`). Unknown tag →
    `view` is unchanged; prompt the user to register it.
 
-No core changes are needed to add NFC — only a reader process that calls the
-existing `slotByNfc`. That's the payoff of reserving `nfcUid` from day one.
+**One touch must be one tap.** A tap toggles, so a reader that re-reports a resting tag, or
+re-arms after a single missed read, starts and pauses the timer by itself. Fire once, and
+re-arm only after at least two misses in a row spanning ~600 ms. Copy `tap_gate()` in
+`integrations/pi/timecards_pi.py`.
+
+`slot --nfc` / `slotByNfc` still exist and only LOAD the card, without starting it.
 
 ## The JSON contract (don't break it)
 
@@ -104,7 +110,7 @@ alarm, `locked` to show a lock LED, `dayCount` for a "N days left" display, and
 Keep field names and meanings stable; downstream firmware depends on them.
 
 CLI verbs hardware can drive: `timers` (list), `timer add|rm|switch|edit` (manage a
-card's timers), `slot` / `eject`, `press` / `stop` / `reset` / `finish` / `repeat`, `lock` / `unlock`,
+card's timers), `tap`, `slot` / `eject`, `press` / `stop` / `reset` / `finish` / `repeat`, `lock` / `unlock`,
 `stats`, and `config` (card-level deadline/category/color). Switching a timer
 suspends the current one and resumes the target where it left off. `repeat` (or
 `press` when `finished`) re-runs the same countdown, saving the completed round.

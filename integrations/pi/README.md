@@ -1,7 +1,7 @@
 # timecards on a Raspberry Pi
 
 Turn a Pi into the physical "device": one button is the big button, an LED shows
-state, and an optional NFC reader slots a card when you tap a tag.
+state, and an optional NFC reader runs a card's timer when you tap its tag.
 
 This is **glue, not a fork** — `timecards_pi.py` shells out to the timecards CLI and
 reads its `--json` output. The CLI + `~/.timecards/data.db` stay the single source of
@@ -10,7 +10,7 @@ truth, so the Pi can never disagree with the app about what's running.
 ```
  Button (tap)        → timecards press     (start / pause / resume / repeat)
  Button (hold 1.5s)  → timecards stop      (save the session)
- NFC tag tapped      → timecards slot --nfc <uid>
+ NFC tag tapped      → timecards tap --nfc <uid>   (start / pause / resume that card)
  LED                 ← timecards status --json
 ```
 
@@ -74,7 +74,7 @@ button + LED and prints "no NFC reader".
 
 ## 4. Register a tag to a card (one-time, for NFC)
 
-Find a tag's UID by tapping it while the script runs (it prints `tag XX:XX… -> slot`),
+Find a tag's UID by tapping it while the script runs (it prints `tag XX:XX… -> tap`),
 or read it any way you like, then:
 
 ```bash
@@ -82,7 +82,13 @@ node ~/timecards/cli/timecards.ts nfc <card-id> <tag-uid>
 # e.g.  timecards nfc study 04:A2:B1:C3
 ```
 
-Now tapping that tag slots the "study" card.
+Now tapping that tag starts the "study" card. Tap it again to pause, and again to
+resume; tapping another card pauses this one and starts that one. One touch counts once,
+however long the card rests on the reader: lift it for a moment to tap again
+(`REARM_SECONDS` in the script).
+
+`timecards nfc <card-id> --clear` unpairs a tag, and `--move` takes one from the card that
+has it.
 
 ## 5. Run it
 

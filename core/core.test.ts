@@ -317,6 +317,132 @@ await test("NFC slot-by-tag works once registered", async () => {
   assert.equal((await dev.slotByNfc("04:A2:B1:C3")).card?.id, "cooking");
 });
 
+// ── tap: the NFC gesture. Load + the big button, in one touch. ──
+await test("tap: empty machine loads and runs, then the same card toggles", async () => {
+  const { dev, tick } = harness();
+  const a = await dev.createCard("Writing");
+  assert.equal((await dev.tap(a.id)).state, "running");
+  tick(10_000);
+  assert.equal((await dev.tap(a.id)).state, "paused");
+  tick(5_000);                                              // paused time must not count
+  assert.equal((await dev.tap(a.id)).state, "running");
+  tick(3_000);
+  assert.equal((await dev.view()).elapsedMs, 13_000);
+});
+
+await test("tap: a different card holds the first and runs the second; back resumes", async () => {
+  const { dev, tick } = harness();
+  const a = await dev.createCard("Writing"), b = await dev.createCard("Cooking");
+  await dev.tap(a.id); tick(10_000);
+  const v = await dev.tap(b.id);
+  assert.equal(v.card?.id, b.id);
+  assert.equal(v.state, "running");
+  assert.notEqual((await dev.listTimers(a.id))[0].liveSession?.pausedAt, null, "A is held, not running");
+  tick(4_000);
+  const back = await dev.tap(a.id);
+  assert.equal(back.state, "running");
+  assert.equal(back.elapsedMs, 10_000, "A picks up where it left off");
+  assert.equal((await dev.listSessions()).length, 0, "swapping banks nothing");
+});
+
+await test("tap: a finished countdown repeats and banks its round once", async () => {
+  for (const away of [false, true]) {
+    const { dev, tick } = harness();
+    const a = await dev.createCard("Tea", { defaultMode: "down", defaultTargetMs: 60_000 });
+    const b = await dev.createCard("Other");
+    await dev.tap(a.id); tick(70_000);
+    assert.equal((await dev.view()).state, "finished");
+    if (away) { await dev.tap(b.id); tick(5_000); }
+    const v = await dev.tap(a.id);
+    assert.equal(v.state, "running");
+    assert.equal(v.remainingMs, 60_000);
+    const mine = await dev.listSessions(a.id);
+    assert.equal(mine.length, 1);
+    assert.equal(await dev.totalMs(a.id), 60_000);
+  }
+});
+
+await test("tap: the lock lets the loaded card toggle and refuses any other", async () => {
+  const { dev, tick } = harness();
+  const a = await dev.createCard("Writing"), b = await dev.createCard("Cooking");
+  await dev.tap(a.id); await dev.lock(true); tick(1_000);
+  assert.equal((await dev.tap(a.id)).state, "paused");
+  assert.equal((await dev.tap(a.id)).state, "running");
+  const v = await dev.tap(b.id);
+  assert.equal(v.card?.id, a.id, "the other card is refused");
+  assert.equal(v.state, "running", "and the refusal does not press the button");
+  const empty = harness();
+  const c = await empty.dev.createCard("Solo");
+  await empty.dev.lock(true);
+  assert.equal((await empty.dev.tap(c.id)).state, "empty");
+  assert.equal((await empty.dev.listTimers(c.id))[0].liveSession, null);
+});
+
+await test("tap: a card with no timers loads without starting anything", async () => {
+  const { dev } = harness();
+  const a = await dev.createCard("Bare");
+  await dev.deleteTimer((await dev.listTimers(a.id))[0].id);
+  const v = await dev.tap(a.id);
+  assert.equal(v.card?.id, a.id);
+  assert.equal(v.state, "ready");
+  assert.equal(v.timer, null);
+});
+
+await test("tapByNfc taps a known tag and ignores an unknown one; slot still only loads", async () => {
+  const { dev } = harness();
+  const a = await dev.createCard("Writing"), b = await dev.createCard("Cooking");
+  await dev.registerNfc(a.id, "04:A2:B1:C3");
+  assert.equal((await dev.tapByNfc("04:A2:B1:C3")).state, "running");
+  const v = await dev.tapByNfc("FF:FF:FF:FF");
+  assert.equal(v.card?.id, a.id);
+  assert.equal(v.state, "running", "an unknown tag must not press the button");
+  assert.equal((await dev.slot(b.id)).state, "ready");
+});
+
+await test("setNextTimer chooses what a card's next tap starts, without disturbing the run", async () => {
+  const { dev } = harness();
+  const a = await dev.createCard("Writing"), b = await dev.createCard("Cooking");
+  const egg = await dev.addTimer(b.id, { name: "Egg", mode: "down", targetMs: 60_000 });
+  await dev.tap(a.id);
+  const v = await dev.setNextTimer(b.id, egg.id);
+  assert.equal(v.card?.id, a.id);
+  assert.equal(v.state, "running");
+  assert.equal((await dev.tap(b.id)).timer?.id, egg.id);
+  // on the loaded card it is switchTimer: suspends the current one
+  const first = (await dev.listTimers(b.id))[0];
+  assert.equal((await dev.setNextTimer(b.id, first.id)).timer?.id, first.id);
+  await assert.rejects(dev.setNextTimer(a.id, egg.id), /not on card/);
+});
+
+await test("tags: every spelling matches one card, odd and legacy ids survive", async () => {
+  const { dev, store } = harness();
+  const a = await dev.createCard("Writing"), b = await dev.createCard("Cooking"), c = await dev.createCard("Old");
+  assert.equal((await dev.registerNfc(a.id, "04a2b1c3")).nfcUid, "04:A2:B1:C3");
+  for (const uid of ["04a2b1c3", "04-a2-b1-c3", "04:A2:B1:C3", " 04 A2 B1 C3 "]) {
+    assert.equal((await dev.slotByNfc(uid)).card?.id, a.id, uid);
+  }
+  assert.equal((await dev.registerNfc(b.id, "my-tag")).nfcUid, "my-tag", "not hex: kept as typed");
+  assert.equal((await dev.slotByNfc("my-tag")).card?.id, b.id);
+  store.cards.set(c.id, { ...c, nfcUid: "0a0b" });            // stored before normalizing existed
+  assert.equal((await dev.slotByNfc("0a0b")).card?.id, c.id);
+});
+
+await test("tags: one card per tag; move and unpair are explicit", async () => {
+  const { dev } = harness();
+  const a = await dev.createCard("Writing"), b = await dev.createCard("Cooking");
+  await dev.registerNfc(a.id, "04A2");
+  await dev.registerNfc(b.id, "FFFF");
+  await assert.rejects(dev.registerNfc(b.id, "04:a2"), /Writing/);
+  assert.equal((await dev.getCard(a.id))?.nfcUid, "04:A2");
+  assert.equal((await dev.getCard(b.id))?.nfcUid, "FF:FF");
+  await dev.registerNfc(a.id, "04:A2");                        // same card again: no conflict
+  await dev.registerNfc(b.id, "04A2", { move: true });
+  assert.equal((await dev.getCard(a.id))?.nfcUid, null);
+  assert.equal((await dev.tapByNfc("04:A2")).card?.id, b.id);
+  assert.equal((await dev.registerNfc(b.id, null)).nfcUid, null);
+  await assert.rejects(dev.registerNfc(b.id, "  "), /empty/);
+});
+
 await test("timerTotalMs splits history by timer", async () => {
   const { dev, tick } = harness();
   const card = await dev.createCard("Hobby");

@@ -546,6 +546,7 @@ await test("import: never leaves two timers running; the other one is held, not 
   const a = await dev.createCard("A");
   await dev.tap(a.id); tick(10_000);
   const backup = asFile(await dev.exportAll());            // knows nothing of B
+  await dev.reset();                                       // so A's run is only in the file
   const b = await dev.createCard("B");
   await dev.tap(b.id); tick(20_000);
   await dev.importAll(backup);
@@ -556,6 +557,61 @@ await test("import: never leaves two timers running; the other one is held, not 
   const v = await dev.view();
   assert.equal(v.state, "paused");
   assert.equal(v.elapsedMs, 20_000, "B kept exactly what it had");
+});
+
+await test("import: a run started since the backup is kept, held if another card takes the machine", async () => {
+  const { dev, tick } = harness();
+  const a = await dev.createCard("A"), b = await dev.createCard("B");
+  await dev.slot(a.id);
+  const backup = asFile(await dev.exportAll());            // B is idle in the file
+  await dev.tap(b.id); tick(30_000);
+  await dev.importAll(backup);
+  assert.equal((await dev.view()).card?.id, a.id);
+  await dev.slot(b.id);
+  const v = await dev.view();
+  assert.equal(v.state, "paused");
+  assert.equal(v.elapsedMs, 30_000);
+});
+
+await test("import: a run paused since the backup stays paused where it was", async () => {
+  const { dev, tick } = harness();
+  const card = await dev.createCard("Writing");
+  await dev.tap(card.id); tick(10_000);
+  const backup = asFile(await dev.exportAll());
+  tick(5_000); await dev.stop();
+  tick(120_000); await dev.importAll(backup);
+  const v = await dev.view();
+  assert.equal(v.state, "paused");
+  assert.equal(v.elapsedMs, 15_000);
+});
+
+await test("import: a second run on the same timer is kept when the file still has the first", async () => {
+  const { dev, tick } = harness();
+  const card = await dev.createCard("Writing");
+  await dev.tap(card.id); tick(10_000);
+  const backup = asFile(await dev.exportAll());
+  await dev.finish(); await dev.tap(card.id); tick(30_000);
+  await dev.importAll(backup);
+  assert.equal((await dev.view()).elapsedMs, 30_000);
+  await dev.finish();
+  assert.equal(await dev.totalMs(card.id), 40_000, "nothing lost, nothing twice");
+});
+
+await test("import: the same run comes back when it went on elsewhere, but never with less time", async () => {
+  const { dev, tick } = harness();
+  const card = await dev.createCard("Writing");
+  await dev.tap(card.id); tick(10_000); await dev.stop();
+  const here = asFile(await dev.exportAll());
+  tick(5_000); await dev.tap(card.id); tick(20_000); await dev.stop();
+  const further = asFile(await dev.exportAll());           // resumed once more: 30 s
+
+  const other = harness();
+  other.tick(35_000);
+  await other.dev.importAll(here);
+  await other.dev.importAll(further);
+  assert.equal((await other.dev.view()).elapsedMs, 30_000, "the file's copy went further");
+  await other.dev.importAll(here);
+  assert.equal((await other.dev.view()).elapsedMs, 30_000, "an older file can't take it back");
 });
 
 await test("import merges (upsert) into an existing store without dupes", async () => {

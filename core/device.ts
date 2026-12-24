@@ -452,17 +452,23 @@ export class Device {
 
   /** Write an exported dataset into the current store. Merge (upsert) by id so it's
    *  safe to import into an existing store; existing rows with the same id are
-   *  overwritten. Returns counts of what was written. */
+   *  overwritten, except that a run in progress here is kept: the file still has its
+   *  own copy, this one exists nowhere else. Returns counts of what was written. */
   async importAll(data: TimecardsExport): Promise<{ cards: number; timers: number; sessions: number }> {
     for (const c of data.cards ?? []) {
       // upsert: create if absent, else update.
       if (await this.store.getCard(c.id)) await this.store.updateCard(c);
       else await this.store.createCard(c);
     }
-    for (const t of data.timers ?? []) await this.store.putTimer(t);
     for (const s of data.sessions ?? []) await this.store.putSession(s);
+    const ended = new Set((await this.store.listSessions()).map(s => s.id));
+    for (const t of data.timers ?? []) {
+      const own = (await this.store.getTimer(t.id))?.liveSession;
+      const keep = own && !ended.has(own.id) && !T.wentFurther(t.liveSession, own, this.now());
+      await this.store.putTimer(keep ? { ...t, liveSession: own } : t);
+    }
     if (data.slot) await this.store.setSlot(data.slot);
-    await this.settleRuns();
+    await this.settleRuns(ended);
     return { cards: data.cards?.length ?? 0, timers: data.timers?.length ?? 0, sessions: data.sessions?.length ?? 0 };
   }
 
@@ -495,8 +501,7 @@ export class Device {
   /** After an import, hold the rules a file made earlier or elsewhere can't know about.
    *  A run that reached history is over: brought back live, its time would count twice.
    *  And only the active timer runs: any other is suspended, as a card swap would. */
-  private async settleRuns(): Promise<void> {
-    const ended = new Set((await this.store.listSessions()).map(s => s.id));
+  private async settleRuns(ended: Set<string>): Promise<void> {
     const { activeTimerId } = await this.store.getSlot();
     for (const card of await this.store.listCards()) {
       for (const timer of await this.store.listTimers(card.id)) {

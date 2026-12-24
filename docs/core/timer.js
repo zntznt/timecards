@@ -153,3 +153,9 @@ export function bigButtonAction(state          )                                
     default: return "noop"; // empty or finished
   }
 }
+
+/** True if `other` is the same run as `own`, resumed since `own` was copied and holding
+ *  more time. Paused time only ever grows, so it orders the copies of one run. */
+export function wentFurther(other                , own         , now        )          {
+  return other?.id === own.id && other.pausedMs > own.pausedMs && elapsed(other, now) > elapsed(own, now);
+}

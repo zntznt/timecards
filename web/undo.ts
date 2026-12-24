@@ -46,7 +46,14 @@ function offerUndo(message: string, restore: () => Promise<string | void>, after
     btn.disabled = true;                // a second press would restore over whatever came next
     clearTimeout(undoTimer);
     sndSheet(1);
-    const problem = await inTurn(restore);
+    let problem;
+    try { problem = await inTurn(restore); }
+    catch (e) {                         // the rows are only here now: keep the offer, it is safe to repeat
+      console.error("undo failed", e);
+      say.textContent = "That didn't work. Try again";
+      btn.disabled = false;
+      return;
+    }
     await after();
     if (!problem) return withdraw();
     say.textContent = problem;
@@ -64,7 +71,7 @@ function offerUndo(message: string, restore: () => Promise<string | void>, after
 /** Put rows back, leaving the machine as it is now unless told otherwise. */
 async function putBack(rows: Partial<Pick<TimecardsExport, "cards" | "timers" | "sessions" | "slot">>, now: SlotView) {
   // a file imported meanwhile may have saved one of these runs, with less time than it had here
-  const closed = closedSince(rows.timers ?? [], await dev.listSessions(), Date.now());
+  const closed = closedSince(rows.timers ?? [], [...rows.sessions ?? [], ...await dev.listSessions()], Date.now());
   await dev.importAll({ version: 1, exportedAt: Date.now(), cards: [], timers: [],
     slot: { cardId: now.card?.id ?? null, activeTimerId: now.timer?.id ?? null, locked: now.locked }, ...rows, sessions: [...rows.sessions ?? [], ...closed] });
 }

@@ -62,14 +62,19 @@ $("sb-import-key").onclick = () => { sndClick(); $<HTMLInputElement>("sb-import"
 $<HTMLInputElement>("sb-import").onchange = async (e) => {
   const file = (e.target as HTMLInputElement).files?.[0];
   if (!file) return;
+  let started = false;
   try {
     const data = JSON.parse(await file.text());
+    started = true;
     const counts = await inTurn(() => dev.restore(data));
     $("sb-status").textContent = `IMPORTED ${counts.cards} CARDS ・ ${counts.timers} TIMERS ・ ${counts.sessions} SESSIONS.`;
     await renderAll();
   } catch (err) {
     // never an alert() — the message belongs on the paper the user is reading
-    $("sb-status").textContent = "IMPORT FAILED — " + (err instanceof Error ? err.message : String(err));
+    $("sb-status").textContent = "IMPORT FAILED — " + (err instanceof Error ? err.message : String(err))
+      + (started ? ". SOME OF IT MAY BE IN. IMPORT IT AGAIN TO FINISH." : "");
+    // show what did arrive, with no run counted twice; if storage is gone, there is nothing to add
+    if (started) await inTurn(() => dev.settle()).then(renderAll).catch(() => {});
   } finally {
     ($("sb-import") as HTMLInputElement).value = "";   // let the same file be picked again
   }

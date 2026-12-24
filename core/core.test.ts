@@ -24,7 +24,7 @@ class MemStore implements Storage {
   async getTimer(id: string) { return this.timers.get(id) ?? null; }
   async listTimers(cardId: string) { return [...this.timers.values()].filter(t => t.cardId === cardId).sort((a, b) => a.order - b.order); }
   async deleteTimer(id: string) { this.timers.delete(id); }
-  async putSession(s: Session) { this.sessions.push(s); }
+  async putSession(s: Session) { this.sessions = [...this.sessions.filter(x => x.id !== s.id), s]; }   // by id, like the real ones
   async listSessions(cardId?: string) { return cardId ? this.sessions.filter(s => s.cardId === cardId) : this.sessions; }
   async getSlot() { return this.slot; }
   async setSlot(s: Slot) { this.slot = s; }
@@ -772,6 +772,132 @@ await test("import merges (upsert) into an existing store without dupes", async 
   const dump = await dev.exportAll();
   await dev.importAll(dump);                               // re-import same data
   assert.equal((await dev.listCards()).length, 1);         // no duplicate card
+});
+
+await test("restore: a run the file saved earlier never shortens the time kept here", async () => {
+  // the file: this run, saved after four seconds on another device
+  const start = async (opts = {}) => {
+    const h = harness();
+    const card = await h.dev.createCard("Writing", opts);
+    await h.dev.tap(card.id); h.tick(4_000);
+    const file = asFile(await h.dev.exportAll()), run = file.timers[0].liveSession!;
+    file.timers[0].liveSession = null;
+    file.sessions = [{ ...run, endedAt: run.startedAt + 4_000 }];
+    return { ...h, card, file };
+  };
+  const saved = await start();
+  saved.tick(60_000); await saved.dev.finish();
+  await saved.dev.restore(saved.file); await saved.dev.restore(saved.file);
+  assert.equal(await saved.dev.totalMs(saved.card.id), 64_000, "saved here with more");
+
+  const paused = await start();
+  paused.tick(60_000); await paused.dev.stop(); paused.tick(500_000);
+  await paused.dev.restore(paused.file);
+  assert.equal((await paused.dev.view()).state, "ready", "it is over");
+  assert.equal(await paused.dev.totalMs(paused.card.id), 64_000, "paused here with more");
+  assert.ok((await paused.dev.listSessions())[0].endedAt, "and closed, as history expects");
+
+  const rang = await start({ defaultMode: "down", defaultTargetMs: 25_000 });
+  rang.tick(500_000);
+  await rang.dev.restore(rang.file);
+  assert.equal(await rang.dev.totalMs(rang.card.id), 25_000, "rang here");
+
+  const forgotten = await start();
+  forgotten.tick(21 * 86_400_000);
+  await forgotten.dev.restore(forgotten.file);
+  assert.equal(await forgotten.dev.totalMs(forgotten.card.id), 4_000, "one left running says nothing about when work stopped");
+
+  const longer = await start();
+  await longer.dev.finish();
+  longer.file.sessions[0].endedAt! += 9_000;
+  await longer.dev.restore(longer.file);
+  assert.equal(await longer.dev.totalMs(longer.card.id), 13_000, "the file's, when that one is longer");
+  assert.equal((await longer.dev.listSessions()).length, 1);
+});
+
+/** Stop `act` at each write it makes, in a fresh world every time, and hand over what is left. */
+async function cutAtEachWrite(make: () => Promise<ReturnType<typeof harness> & { act: () => Promise<unknown> }>, look: (w: Awaited<ReturnType<typeof make>>, cut: number) => Promise<void>) {
+  for (let cut = 1; ; cut++) {
+    const w = await make(), store = w.store as any, real: Record<string, any> = {};
+    let writes = 0;
+    for (const k of ["createCard", "updateCard", "deleteCard", "putTimer", "deleteTimer", "putSession", "setSlot"]) {
+      real[k] = store[k];
+      store[k] = async (...a: unknown[]) => { if (++writes === cut) throw new Error("cut off"); return real[k].apply(store, a); };
+    }
+    const failed = await w.act().then(() => false, e => { assert.match(e.message, /cut off/); return true; });
+    Object.assign(store, real);
+    if (!failed) return assert.ok(cut > 2, "it really was cut off");
+    await look(w, cut);
+  }
+}
+const bothSavedAndLive = async (dev: Device) => {
+  const { timers, sessions } = await dev.exportAll();
+  return timers.filter(t => sessions.some(s => s.id === t.liveSession?.id)).length;
+};
+
+await test("a restore cut off at any write counts nothing twice once settled, and trying again finishes it", async () => {
+  // this run was saved after four seconds elsewhere; here it went on, and was then paused, saved or left going
+  for (const here of ["stop", "finish", "view"] as const) {
+    const total = here === "view" ? 4_000 : 64_000;
+    await cutAtEachWrite(async () => {
+      const h = harness(), card = await h.dev.createCard("Writing");
+      await h.dev.tap(card.id); h.tick(4_000);
+      const file = asFile(await h.dev.exportAll()), run = file.timers[0].liveSession!;
+      file.timers[0].liveSession = null;
+      file.sessions = [{ ...run, endedAt: run.startedAt + 4_000 }];
+      h.tick(60_000); await h.dev[here]();
+      return { ...h, card, act: () => h.dev.restore(asFile(file)) };
+    }, async ({ dev, card, act }, cut) => {
+      await dev.settle();
+      assert.equal(await bothSavedAndLive(dev), 0, `${here}, write ${cut}`);
+      const { sessions, timers } = asFile(await dev.exportAll());
+      assert.equal(sessions.length + timers.filter(t => t.liveSession).length, 1, "one run, in one place");
+      assert.equal(await dev.settle(), false, "nothing more to do");
+      await act();
+      assert.equal(await dev.totalMs(card.id), total, `${here}, write ${cut}, tried again`);
+      assert.equal(await bothSavedAndLive(dev), 0);
+    });
+  }
+});
+
+await test("a restore never writes a finished run back as live, not even for a moment", async () => {
+  await cutAtEachWrite(async () => {
+    const h = harness(), card = await h.dev.createCard("Writing");
+    await h.dev.tap(card.id); h.tick(4_000);
+    const file = asFile(await h.dev.exportAll());
+    await h.dev.finish();
+    return { ...h, act: () => h.dev.restore(asFile(file)) };
+  }, async ({ dev }, cut) => assert.equal(await bothSavedAndLive(dev), 0, `write ${cut}`));
+});
+
+await test("settle: a timer delete cut off half-way keeps its time and leaves a card that still works", async () => {
+  await cutAtEachWrite(async () => {
+    const h = harness(), card = await h.dev.createCard("Writing");
+    await h.dev.addTimer(card.id, { name: "Two" });
+    await h.dev.tap(card.id); h.tick(4_000);
+    const [first] = await h.dev.listTimers(card.id);
+    return { ...h, card, act: () => h.dev.deleteTimer(first.id) };
+  }, async ({ dev, card }, cut) => {
+    await dev.settle();
+    assert.equal(await dev.settle(), false, "nothing more to do");
+    const v = await dev.view();
+    assert.ok(v.timer, `write ${cut}: a timer is in`);
+    assert.equal(await dev.totalMs(card.id) + v.elapsedMs, 4_000, `write ${cut}`);
+    assert.equal((await dev.press()).state, cut === 1 ? "paused" : "running", `write ${cut}: and it answers`);
+  });
+});
+
+await test("settle: finishes a Save that was cut off, and keeps what was worked since", async () => {
+  const { dev, store, tick } = harness();
+  const card = await dev.createCard("Writing");
+  await dev.tap(card.id); tick(10_000);
+  assert.equal(await dev.settle(), false, "a run in progress is fine as it is");
+  const run = (await dev.view()).timer!.liveSession!;
+  await store.putSession({ ...run, endedAt: run.startedAt + 10_000 });   // saved, but the timer never cleared
+  tick(5_000); await dev.stop(); tick(90_000);
+  assert.equal(await dev.settle(), true);
+  assert.equal((await dev.view()).state, "ready");
+  assert.equal(await dev.totalMs(card.id), 15_000);
 });
 
 await test("pure: dayCountOf counts whole calendar days, both directions", async () => {

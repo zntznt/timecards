@@ -464,13 +464,20 @@ export class Device {
    *  own copy, this one exists nowhere else. Returns counts of what was written. */
   async importAll(data: TimecardsExport): Promise<{ cards: number; timers: number; sessions: number }> {
     // the longest read, so the likeliest to fail: do it before anything is written
-    const ended = new Set([...await this.store.listSessions(), ...data.sessions ?? []].map(s => s.id));
+    const now = this.now(), here = new Map((await this.store.listSessions()).map(s => [s.id, s]));
+    const ended = new Set([...here.keys(), ...(data.sessions ?? []).map(s => s.id)]);
+    // The file may have saved a run earlier than it was saved, paused or rang here: keep the
+    // longer time. Not for one still running, which may just have been forgotten.
+    for (const c of await this.store.listCards())
+      for (const { liveSession: run } of await this.store.listTimers(c.id))
+        if (run && !here.has(run.id) && T.runState(run, now) !== "running") here.set(run.id, T.stop(run, now));
+    const longer = (s: Session) => { const own = here.get(s.id); return own && T.elapsed(own, now) > T.elapsed(s, now) ? own : s; };
     for (const c of data.cards ?? []) {
       // upsert: create if absent, else update.
       if (await this.store.getCard(c.id)) await this.store.updateCard(c);
       else await this.store.createCard(c);
     }
-    for (const s of data.sessions ?? []) await this.store.putSession(s);
+    for (const s of data.sessions ?? []) await this.store.putSession(longer(s));
     for (const t of data.timers ?? []) {
       const own = (await this.store.getTimer(t.id))?.liveSession;
       const keep = own && !ended.has(own.id) && !T.wentFurther(t.liveSession, own, this.now());

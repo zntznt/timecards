@@ -24,7 +24,7 @@ class MemStore implements Storage {
   async getTimer(id: string) { return this.timers.get(id) ?? null; }
   async listTimers(cardId: string) { return [...this.timers.values()].filter(t => t.cardId === cardId).sort((a, b) => a.order - b.order); }
   async deleteTimer(id: string) { this.timers.delete(id); }
-  async putSession(s: Session) { this.sessions.push(s); }
+  async putSession(s: Session) { this.sessions = [...this.sessions.filter(x => x.id !== s.id), s]; }   // by id, like the real ones
   async listSessions(cardId?: string) { return cardId ? this.sessions.filter(s => s.cardId === cardId) : this.sessions; }
   async getSlot() { return this.slot; }
   async setSlot(s: Slot) { this.slot = s; }
@@ -671,6 +671,46 @@ await test("import merges (upsert) into an existing store without dupes", async 
   const dump = await dev.exportAll();
   await dev.importAll(dump);                               // re-import same data
   assert.equal((await dev.listCards()).length, 1);         // no duplicate card
+});
+
+await test("restore: a run the file saved earlier never shortens the time kept here", async () => {
+  // the file: this run, saved after four seconds on another device
+  const start = async (opts = {}) => {
+    const h = harness();
+    const card = await h.dev.createCard("Writing", opts);
+    await h.dev.tap(card.id); h.tick(4_000);
+    const file = asFile(await h.dev.exportAll()), run = file.timers[0].liveSession!;
+    file.timers[0].liveSession = null;
+    file.sessions = [{ ...run, endedAt: run.startedAt + 4_000 }];
+    return { ...h, card, file };
+  };
+  const saved = await start();
+  saved.tick(60_000); await saved.dev.finish();
+  await saved.dev.restore(saved.file); await saved.dev.restore(saved.file);
+  assert.equal(await saved.dev.totalMs(saved.card.id), 64_000, "saved here with more");
+
+  const paused = await start();
+  paused.tick(60_000); await paused.dev.stop(); paused.tick(500_000);
+  await paused.dev.restore(paused.file);
+  assert.equal((await paused.dev.view()).state, "ready", "it is over");
+  assert.equal(await paused.dev.totalMs(paused.card.id), 64_000, "paused here with more");
+
+  const rang = await start({ defaultMode: "down", defaultTargetMs: 25_000 });
+  rang.tick(500_000);
+  await rang.dev.restore(rang.file);
+  assert.equal(await rang.dev.totalMs(rang.card.id), 25_000, "rang here");
+
+  const forgotten = await start();
+  forgotten.tick(21 * 86_400_000);
+  await forgotten.dev.restore(forgotten.file);
+  assert.equal(await forgotten.dev.totalMs(forgotten.card.id), 4_000, "one left running says nothing about when work stopped");
+
+  const longer = await start();
+  await longer.dev.finish();
+  longer.file.sessions[0].endedAt! += 9_000;
+  await longer.dev.restore(longer.file);
+  assert.equal(await longer.dev.totalMs(longer.card.id), 13_000, "the file's, when that one is longer");
+  assert.equal((await longer.dev.listSessions()).length, 1);
 });
 
 await test("pure: dayCountOf counts whole calendar days, both directions", async () => {

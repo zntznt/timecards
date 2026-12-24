@@ -25,6 +25,16 @@ let printBusy = false;
 const paperEl = (k           ) =>
   k === "report" ? elPaperReport : k === "settings" ? elPaperSettings : elPaperDetailed;
 
+// Seeing paper arrive says enough; a screen reader is told what came out, or that it went.
+const NAMES                            = { report: "Receipt", detailed: "Statement", settings: "Setup sheet" };
+const say = (what        ) => { $("print-say").textContent = what; };
+const page = () => `Page ${pdPage} of ${pdPageEls.length}: ${pdPageEls[pdPage - 1]?.querySelector(".p-lbl")?.textContent}`;
+function sayPrinted(kind           ) {
+  const n = $("s-count").textContent;
+  say(`${NAMES[kind]} printed` + (kind === "detailed" ? `. ${page()}`
+    : kind === "report" ? `. ${n} ${n === "1" ? "item" : "items"}, total today ${$("s-total").textContent}` : ""));
+}
+
 function randTilt()         { // a cut sheet drifts with a small random tilt — light paper
   const deg = 2 + Math.random() * 4;
   return (Math.random() < 0.5 ? -deg : deg).toFixed(2) + "deg";
@@ -58,11 +68,12 @@ async function printPaper(kind           ) {
   el.classList.remove("cut");
   el.classList.remove("spooling"); void el.offsetWidth; el.classList.add("spooling");
   sndPrint();
-  setTimeout(() => { elPrinter.classList.remove("printing"); paperOut = kind; ready(); }, 750);
+  setTimeout(() => { elPrinter.classList.remove("printing"); paperOut = kind; sayPrinted(kind); ready(); }, 750);
 }
 function cutPaper() {
   if (!paperOut) return;
   printBusy = true;
+  say(`${NAMES[paperOut]} put away`);
   const el = paperEl(paperOut);
   sndCut();
   if (reducedMotion()) {
@@ -120,8 +131,16 @@ function showPdPage(n        ) {
   ($("pd-prev")                     ).disabled = pdPage === 1;
   ($("pd-next")                     ).disabled = pdPage === pdPageEls.length;
 }
-$("pd-prev").onclick = () => { sndTick(); showPdPage(pdPage - 1); };
-$("pd-next").onclick = () => { sndTick(); showPdPage(pdPage + 1); };
+function turnPage(by        ) {
+  sndTick();
+  showPdPage(pdPage + by);
+  say(page());
+  // the last page switches Next off, which would leave the keyboard nowhere
+  const keys = [$                   ("pd-prev"), $                   ("pd-next")];
+  if (keys[by > 0 ? 1 : 0].disabled) keys[by > 0 ? 0 : 1].focus();
+}
+$("pd-prev").onclick = () => turnPage(-1);
+$("pd-next").onclick = () => turnPage(1);
 
 async function renderDetailed() {
   const { sessions, cards, timers, now } = await dev.statsData();

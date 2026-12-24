@@ -113,7 +113,7 @@ export async function deleteTimerWithUndo(t       , after                     ) 
   offerUndo(`Deleted timer "${t.name}"`, async () => {
     const card = await dev.getCard(t.cardId);
     if (!card) return "Its card is gone";
-    if ((await dev.listTimers(t.cardId)).length >= MAX_TIMERS) return `A card holds ${MAX_TIMERS} timers`;
+    if ((await dev.listTimers(t.cardId)).filter(x => x.id !== t.id).length >= MAX_TIMERS) return `A card holds ${MAX_TIMERS} timers`;
     // Restore the CONFIG with no live session: deleteTimer already banked the run to
     // history, so bringing liveSession back would leave the same stretch of time
     // counted twice — once on the timer, once in the ledger.

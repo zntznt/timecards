@@ -11,7 +11,7 @@ import { dev, inTurn, live, renderAll } from "./state.js";
 import { el } from "./ui.js";
 import { sndSheet } from "./sound.js";
 import { fmtDuration } from "./core/format.js";
-import { pause, resume } from "./core/timer.js";
+import { closedSince, pause, resume } from "./core/timer.js";
 import { MAX_TIMERS } from "./core/types.js";
                                                                                         
 
@@ -63,8 +63,10 @@ function offerUndo(message        , restore                              , after
 
 /** Put rows back, leaving the machine as it is now unless told otherwise. */
 async function putBack(rows                                                                          , now          ) {
-  await dev.importAll({ version: 1, exportedAt: Date.now(), cards: [], timers: [], sessions: [],
-    slot: { cardId: now.card?.id ?? null, activeTimerId: now.timer?.id ?? null, locked: now.locked }, ...rows });
+  // a file imported meanwhile may have saved one of these runs, with less time than it had here
+  const closed = closedSince(rows.timers ?? [], await dev.listSessions(), Date.now());
+  await dev.importAll({ version: 1, exportedAt: Date.now(), cards: [], timers: [],
+    slot: { cardId: now.card?.id ?? null, activeTimerId: now.timer?.id ?? null, locked: now.locked }, ...rows, sessions: [...rows.sessions ?? [], ...closed] });
 }
 
 /** A run as it stood at `at`, running on from now only if it may. */

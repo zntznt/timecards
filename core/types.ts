@@ -161,6 +161,7 @@ export interface Storage {
   getCard(id: string): Promise<Card | null>;
   listCards(): Promise<Card[]>;
   updateCard(card: Card): Promise<void>;
+  /** The card with its timers and sessions, in one step: all of it goes, or none does. */
   deleteCard(id: string): Promise<void>;
   /** Find a card by its registered NFC tag UID. For the hardware bridge. */
   getCardByNfc(nfcUid: string): Promise<Card | null>;

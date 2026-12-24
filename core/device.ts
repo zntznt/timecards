@@ -129,15 +129,14 @@ export class Device {
     return await this.store.getCardByNfc(normalizeNfcUid(uid)) ?? await this.store.getCardByNfc(uid);
   }
 
-  /** Delete a card, its timers, and its history. Clears the slot first if slotted.
-   *  Note this clears the slot DIRECTLY rather than calling eject(): eject() no-ops
-   *  while locked, and the rows are about to be deleted regardless — which would
-   *  leave the slot pointing at a card that no longer exists, and locked, so eject()
-   *  would go on refusing to clear it. There is nothing left to suspend here. */
+  /** Delete a card, its timers, and its history. A loaded card is held and taken out first,
+   *  even while locked, so wherever this is cut off the card is either all there or gone. */
   async deleteCard(id: string): Promise<void> {
     const slot = await this.getSlot();
-    if (slot.cardId === id) await this.store.setSlot({ cardId: null, activeTimerId: null, locked: false });
-    for (const t of await this.store.listTimers(id)) await this.store.deleteTimer(t.id);
+    if (slot.cardId === id) {
+      await this.suspendActive(slot);
+      await this.store.setSlot({ cardId: null, activeTimerId: null, locked: false });
+    }
     await this.store.deleteCard(id);
   }
 

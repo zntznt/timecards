@@ -90,14 +90,15 @@ export async function deleteCardWithUndo(c      ) {
     const card = await dev.getCard(c.id);
     if (!card) return null;
     const kept = { card, timers: await dev.listTimers(c.id), sessions: await dev.listSessions(c.id), before: await dev.view(), at: Date.now() };
-    await dev.deleteCard(c.id);
-    return kept;
+    const failed = await dev.deleteCard(c.id).then(() => false, e => { console.error("delete failed", e); return true; });
+    return { ...kept, failed };
   });
   if (!rows) return;
-  const { card, timers, sessions, before, at } = rows;
+  const { card, timers, sessions, before, at, failed } = rows;
   const wasActive = before.card?.id === c.id ? before.timer?.id ?? null : null, wasLoaded = before.card?.id === c.id;
   await renderAll();
-  offerUndo(`Deleted "${card.name}"`, async () => {
+  // even a delete that failed can be undone: these rows may be the only whole copy
+  offerUndo(failed ? `Couldn't finish deleting "${card.name}"` : `Deleted "${card.name}"`, async () => {
     // Put the card back in the machine only if it was there AND nothing has replaced it,
     // or undo would throw out a running card.
     const now = await dev.view();

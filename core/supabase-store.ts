@@ -72,9 +72,11 @@ export class SupabaseStore implements Storage {
   }
   async updateCard(c: Card) { this.check(await this.sb.from("cards").update(this.cardRow(c)).eq("id", c.id)); }
   async deleteCard(id: string) {
+    // The card first: the schema deletes its timers and sessions with it, in one step. The
+    // other two only find something in tables made without that.
+    this.check(await this.sb.from("cards").delete().eq("id", id));
     this.check(await this.sb.from("sessions").delete().eq("card_id", id));
     this.check(await this.sb.from("timers").delete().eq("card_id", id));
-    this.check(await this.sb.from("cards").delete().eq("id", id));
   }
   async getCardByNfc(uid: string) {
     const d = this.check(await this.sb.from("cards").select("*").eq("nfc_uid", uid).maybeSingle());

@@ -59,12 +59,13 @@ export class IdbStore                    {
   }
   async updateCard(c      ) { await tx(await this.dbp, "cards", "readwrite", s => s.put(c)); }
   async deleteCard(id        ) {
-    const db = await this.dbp;
-    await tx(db, "cards", "readwrite", s => s.delete(id));
-    const sessions = await this.listSessions(id);
-    for (const sess of sessions) await tx(db, "sessions", "readwrite", s => s.delete(sess.id));
-    const timers = await this.listTimers(id);
-    for (const t of timers) await tx(db, "timers", "readwrite", s => s.delete(t.id));
+    const t = (await this.dbp).transaction(["cards", "timers", "sessions"], "readwrite");
+    t.objectStore("cards").delete(id);
+    for (const name of ["timers", "sessions"]) {
+      const rows = t.objectStore(name), keys = rows.index("byCard").getAllKeys(id);
+      keys.onsuccess = () => { for (const k of keys.result) rows.delete(k); };
+    }
+    await new Promise      ((resolve, reject) => { t.oncomplete = () => resolve(); t.onabort = () => reject(t.error ?? new Error("the delete was cut off")); });
   }
   async getCardByNfc(uid        ) {
     return (await this.listCards()).find(c => c.nfcUid === uid) ?? null;

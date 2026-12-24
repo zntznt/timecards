@@ -18,7 +18,10 @@ class MemStore implements Storage {
   async getCard(id: string) { return this.cards.get(id) ?? null; }
   async listCards() { return [...this.cards.values()]; }
   async updateCard(c: Card) { this.cards.set(c.id, c); }
-  async deleteCard(id: string) { this.cards.delete(id); this.sessions = this.sessions.filter(s => s.cardId !== id); }
+  async deleteCard(id: string) {
+    this.cards.delete(id); this.sessions = this.sessions.filter(s => s.cardId !== id);
+    for (const t of [...this.timers.values()]) if (t.cardId === id) this.timers.delete(t.id);
+  }
   async getCardByNfc(uid: string) { return [...this.cards.values()].find(c => c.nfcUid === uid) ?? null; }
   async putTimer(t: Timer) { this.timers.set(t.id, t); }
   async getTimer(id: string) { return this.timers.get(id) ?? null; }
@@ -940,6 +943,25 @@ await test("restore: settles first, so a half-saved run loses nothing to an impo
   assert.equal(await bothSavedAndLive(dev), 0);
   await dev.slot(card.id); await dev.finish();
   assert.equal(await dev.totalMs(card.id), 100_000);
+});
+
+await test("a card delete cut off at any write loses nothing, and can be tried again", async () => {
+  await cutAtEachWrite(async () => {
+    const h = harness(), card = await h.dev.createCard("Writing");
+    await h.dev.addTimer(card.id, { name: "Two" });
+    await h.dev.tap(card.id); h.tick(5_000); await h.dev.finish();
+    await h.dev.tap(card.id); h.tick(64_000); await h.dev.lock();
+    return { ...h, card, act: () => h.dev.deleteCard(card.id) };
+  }, async ({ dev, card, tick }, cut) => {
+    const all = async () => { const x = await dev.exportAll(); return [x.cards.length, x.timers.length, x.sessions.length]; };
+    assert.deepEqual(await all(), [1, 2, 1], `write ${cut}: all there`);
+    const run = (await dev.listTimers(card.id))[0].liveSession!;
+    assert.equal(T.elapsed(run, run.pausedAt ?? run.startedAt + 64_000), 64_000, `write ${cut}: with its unsaved run`);
+    if (cut > 1) { tick(9_000); assert.equal((await dev.exportAll()).timers.filter(t => T.runState(t.liveSession, run.startedAt + 90_000) === "running").length, 0, "held, not running out of sight"); }
+    await dev.deleteCard(card.id);
+    assert.deepEqual(await all(), [0, 0, 0], "and gone the second time");
+    assert.deepEqual([(await dev.view()).state, (await dev.view()).locked], ["empty", false]);
+  });
 });
 
 await test("undo: a run a file saved meanwhile comes back with the time it had, closed and once", async () => {

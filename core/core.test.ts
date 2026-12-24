@@ -777,7 +777,7 @@ await test("settle: a timer delete cut off half-way keeps its time and leaves a 
     const [first] = await h.dev.listTimers(card.id);
     return { ...h, card, act: () => h.dev.deleteTimer(first.id) };
   }, async ({ dev, card }, cut) => {
-    await dev.settle();
+    assert.equal(await dev.settle(), cut > 1, `write ${cut}`);
     assert.equal(await dev.settle(), false, "nothing more to do");
     const v = await dev.view();
     assert.ok(v.timer, `write ${cut}: a timer is in`);

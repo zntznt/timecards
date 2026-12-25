@@ -452,14 +452,30 @@ export class Device {
   /** Bring back a backup file. A run that was going when it was made returns paused at that
    *  moment: nobody can say what happened since, and saved time can't be corrected.
    *  Cards and timers already here keep their name and settings, as nothing records which
-   *  side changed last. */
-  async restore(backup: TimecardsExport): Promise<{ cards: number; timers: number; sessions: number }> {
+   *  side changed last.
+   *
+   *  A timer running here is left alone, with its card and lock in the machine ("kept"),
+   *  unless history says that run is over ("ended"). Otherwise the backup's card goes in.
+   *  `runsLeftOut` counts unfinished runs with time that stays only in the file. */
+  async restore(backup: TimecardsExport): Promise<{ cards: number; timers: number; sessions: number; running: "kept" | "ended" | "none"; runsLeftOut: number }> {
     await this.settle();
-    const at = backup.exportedAt ?? this.now();
+    const now = this.now(), at = backup.exportedAt ?? now;
+    const saved = await this.historyWith(backup.sessions ?? []);
+    const { state, timer: mine } = await this.view();
+    const running = state !== "running" ? "none" : saved.has(mine!.liveSession!.id) ? "ended" : "kept";
+    const slot = running === "kept" ? await this.getSlot() : backup.slot;
+
+    let runsLeftOut = 0;
+    const timers = await Promise.all((backup.timers ?? []).map(async t => {
+      const here = await this.store.getTimer(t.id), run = t.liveSession && T.pause(t.liveSession, at);
+      const own = here?.liveSession && !saved.has(here.liveSession.id) ? here.liveSession : null;
+      const leaveAlone = own && ((running === "kept" && t.id === mine!.id) || !T.wentFurther(run, own, now));
+      const stays = run && (saved.get(run.id) ?? (leaveAlone ? own : run));
+      if (run && (stays!.id !== run.id || T.elapsed(stays!, now) < T.elapsed(run, now))) runsLeftOut++;
+      return { ...(here ?? t), liveSession: leaveAlone ? own : run };
+    }));
     const cards = await Promise.all((backup.cards ?? []).map(c => this.besideOurs(c)));
-    const timers = await Promise.all((backup.timers ?? []).map(async t => ({
-      ...(await this.store.getTimer(t.id) ?? t), liveSession: t.liveSession && T.pause(t.liveSession, at) })));
-    return this.importAll({ ...backup, cards, timers });
+    return { ...await this.importAll({ ...backup, cards, timers, slot }), running, runsLeftOut };
   }
 
   /** Write an exported dataset into the current store. Merge (upsert) by id so it's
@@ -468,19 +484,13 @@ export class Device {
    *  own copy, this one exists nowhere else. Returns counts of what was written. */
   async importAll(data: TimecardsExport): Promise<{ cards: number; timers: number; sessions: number }> {
     // the longest read, so the likeliest to fail: do it before anything is written
-    const now = this.now(), here = new Map((await this.store.listSessions()).map(s => [s.id, s]));
-    const ended = new Set([...here.keys(), ...(data.sessions ?? []).map(s => s.id)]);
-    // The file may have saved a run earlier than it was saved, paused or rang here: keep the
-    // longer time. Not for one still running, which may just have been forgotten.
-    for (const run of await this.liveRuns())
-      if (!here.has(run.id) && T.runState(run, now) !== "running") here.set(run.id, T.stop(run, now));
-    const longer = (s: Session) => { const own = here.get(s.id); return own && T.elapsed(own, now) > T.elapsed(s, now) ? own : s; };
+    const history = await this.historyWith(data.sessions ?? []), ended = new Set(history.keys());
     for (const c of data.cards ?? []) {
       // upsert: create if absent, else update.
       if (await this.store.getCard(c.id)) await this.store.updateCard(c);
       else await this.store.createCard(c);
     }
-    for (const s of data.sessions ?? []) await this.store.putSession(longer(s));
+    for (const s of data.sessions ?? []) await this.store.putSession(history.get(s.id)!);
     for (const t of data.timers ?? []) {
       const own = (await this.store.getTimer(t.id))?.liveSession;
       const keep = own && !ended.has(own.id) && !T.wentFurther(t.liveSession, own, this.now());
@@ -535,6 +545,20 @@ export class Device {
     if (timer?.liveSession && timer.liveSession.pausedAt === null && timer.liveSession.endedAt === null) {
       await this.store.putTimer({ ...timer, liveSession: T.pause(timer.liveSession, this.now()) });
     }
+  }
+
+  /** History as it will be with `sessions` added. The file may have saved a run earlier than it
+   *  was saved, paused or rang here: the longer time is kept. Not for one still running, which
+   *  may just have been forgotten. */
+  private async historyWith(sessions: Session[]): Promise<Map<string, Session>> {
+    const now = this.now(), history = new Map((await this.store.listSessions()).map(s => [s.id, s])), here = new Map(history);
+    for (const run of await this.liveRuns())
+      if (!here.has(run.id) && T.runState(run, now) !== "running") here.set(run.id, T.stop(run, now));
+    for (const s of sessions) {
+      const own = here.get(s.id);
+      history.set(s.id, own && T.elapsed(own, now) > T.elapsed(s, now) ? own : s);
+    }
+    return history;
   }
 
   private async liveRuns(): Promise<Session[]> {

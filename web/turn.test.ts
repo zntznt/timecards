@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { Device } from "../core/device.ts";
 import { SqliteStore } from "../core/sqlite-store.ts";
-import { inTurn, pressInTurn } from "./turn.ts";
+import { inTurn, onLate, pressInTurn } from "./turn.ts";
 
 let passed = 0;
 async function test(name: string, fn: () => Promise<void>) { await fn(); passed++; console.log(`  ok  ${name}`); }
@@ -148,6 +148,38 @@ await test("while it waits for another tab it asks again and gives up, and stops
     globalThis.setInterval = tick; globalThis.clearInterval = untick;
     if (was) Object.defineProperty(navigator, "locks", was); else delete (navigator as any).locks;
   }
+});
+
+await test("a change that waits longer than a second is said to be waiting, once, and still happens", async () => {
+  const said: boolean[] = [], order: string[] = [];
+  onLate(w => { said.push(w); });
+  let open = () => {};
+  const long = inTurn(() => new Promise<void>(r => { open = r; })), a = inTurn(async () => { order.push("a"); }), b = inTurn(async () => { order.push("b"); });
+  const until = async (n: number) => { for (let i = 0; i < 250 && said.length < n; i++) await new Promise(r => setTimeout(r, 20)); };
+  await until(1);
+  assert.deepEqual([said, order], [[true], []]);
+  open();
+  await Promise.all([long, a, b]);
+  assert.deepEqual([said, order], [[true, false], ["a", "b"]]);
+  await inTurn(async () => {});
+  assert.equal(said.length, 2, "a quick one says nothing");
+  // long, but not waiting; and waiting, but nobody asked for it
+  const slow = inTurn(() => new Promise<void>(r => setTimeout(r, 1200))), quiet = inTurn(async () => {}, true);
+  await Promise.all([slow, quiet]);
+  assert.equal(said.length, 2);
+  // one that waited and then fails takes its word back too
+  const hold = inTurn(() => new Promise<void>(r => { open = r; })), fails = inTurn(async () => { throw new Error("no"); });
+  await until(3);
+  open();
+  await hold; await assert.rejects(fails, /no/);
+  assert.deepEqual(said.slice(2), [true, false]);
+  // and one that never gets to start, as the browser refuses it the lock
+  const was = Object.getOwnPropertyDescriptor(navigator, "locks");
+  Object.defineProperty(navigator, "locks", { configurable: true, value: { request: async (_: string, a: unknown, b?: unknown) => { if (b) return; await until(5); throw new Error("no lock"); } } });
+  try { await assert.rejects(inTurn(async () => {}), /no lock/); }
+  finally { if (was) Object.defineProperty(navigator, "locks", was); else delete (navigator as any).locks; }
+  assert.deepEqual(said.slice(4), [true, false]);
+  onLate(() => {});
 });
 
 console.log(`\n${passed} turn checks passed.`);

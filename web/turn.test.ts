@@ -162,6 +162,16 @@ await test("a change that waits longer than a second is said to be waiting, once
   assert.deepEqual([said, order], [[true, false], ["a", "b"]]);
   await inTurn(async () => {});
   assert.equal(said.length, 2, "a quick one says nothing");
+  // long, but not waiting; and waiting, but nobody asked for it
+  const slow = inTurn(() => new Promise<void>(r => setTimeout(r, 1200))), quiet = inTurn(async () => {}, true);
+  await Promise.all([slow, quiet]);
+  assert.equal(said.length, 2);
+  // one that waited and then fails takes its word back too
+  const hold = inTurn(() => new Promise<void>(r => { open = r; })), fails = inTurn(async () => { throw new Error("no"); });
+  while (said.length < 3) await new Promise(r => setTimeout(r, 20));
+  open();
+  await hold; await assert.rejects(fails, /no/);
+  assert.deepEqual(said.slice(2), [true, false]);
   onLate(() => {});
 });
 

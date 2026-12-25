@@ -18,9 +18,9 @@ export function inTurn<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** Wait for the browser's lock, and hold it while `fn` runs. Chromium can put a page away for its
- *  Back button in the middle of a change, lock and all. It drops that page when someone else
- *  asks for the lock, but not for one who was waiting already. So ask again every second, and
- *  give up on that at once: it never takes a turn. */
+ *  Back button in the middle of a change, lock and all, and one who was waiting already then
+ *  waits for good. What makes it drop that page is a second request that is given up, so make
+ *  one every second. Left pending it does nothing: keep the signal. */
 function acrossTabs<T>(fn: () => Promise<T>): Promise<T> {
   const again = setInterval(() => {
     navigator.locks.request("timecards", { signal: AbortSignal.timeout?.(200) }, () => {}).catch(() => {});

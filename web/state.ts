@@ -4,6 +4,7 @@ import { Device } from "../core/device.ts";
 import { IdbStore } from "./idb-store.ts";
 import { SupabaseStore } from "../core/supabase-store.ts";
 import { elapsed } from "../core/timer.ts";
+import { countsToday, dayKey } from "../core/stats.ts";
 import { pressInTurn } from "./turn.ts";
 import type { Storage, SlotView, Session } from "../core/types.ts";
 
@@ -39,18 +40,26 @@ export const isLocked = () => !!live.view?.locked;
 export const isFrozen = (cardId: string) => isLocked() && live.view?.card?.id === cardId;
 
 export const todayBanked = new Map<string, number>();   // per-card banked ms since local midnight
+let bankedDay = "", asked = 0;                           // the day that was worked out for
+/** True when midnight has passed since todayBanked was worked out: time to repaint. If that
+ *  fails it is true again half a minute later, so a storage hiccup can't leave it stale. */
+export function isNewDay(now: number) {
+  if (bankedDay === "" || bankedDay === dayKey(now) || Math.abs(now - asked) < 30_000) return false;
+  asked = now;
+  return true;
+}
 export const allBanked = new Map<string, number>();     // per-card banked ms, all time
 
 /** Per-card banked totals, recomputed from one sessions list. The screen reads these, so
  *  this must run BEFORE renderDevice — otherwise the first paint shows TODAY 00:00 on a
  *  card with hours on it, and TODAY visibly drops for a moment after Save. */
 export function refreshBanked(sessions: Session[], now: number) {
-  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
+  bankedDay = dayKey(now);
   todayBanked.clear(); allBanked.clear();
   for (const sn of sessions) {
     const ms = elapsed(sn, now);
     allBanked.set(sn.cardId, (allBanked.get(sn.cardId) ?? 0) + ms);
-    if (sn.startedAt >= dayStart.getTime()) {
+    if (countsToday(sn, now)) {
       todayBanked.set(sn.cardId, (todayBanked.get(sn.cardId) ?? 0) + ms);
     }
   }

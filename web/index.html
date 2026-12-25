@@ -23,6 +23,7 @@
       <!-- The printer. One mouth, one paper out at a time; it drapes over the front.
            Pressing a print key while a paper is out cuts it. -->
       <div id="printer">
+        <p id="print-say" class="sr-only" role="status"></p>
         <div class="pr-mouth"></div>
         <div class="pr-stub"></div>
         <div id="paper-report" class="paper" hidden>
@@ -66,7 +67,7 @@
           </p>
           <label class="p-field">SUPABASE URL<input id="sb-url" type="url" placeholder="https://xxxx.supabase.co" /></label>
           <label class="p-field">ANON KEY<input id="sb-key" type="text" placeholder="eyJ…" /></label>
-          <p id="sb-status" class="p-note"></p>
+          <p id="sb-status" class="p-note" role="status"></p>
           <div class="p-nav">
             <button type="button" id="sb-clear" class="p-btn">USE LOCAL ONLY</button>
             <button type="submit" class="p-btn accent">SAVE &amp; RELOAD</button>
@@ -110,6 +111,7 @@
             <button type="button" class="p-btn" id="pd-prev">◀ PREV</button>
             <span class="pr-big-pgind"><span id="pd-pgno">1</span> / <span id="pd-pgtotal">1</span></span>
             <button type="button" class="p-btn" id="pd-next">NEXT ▶</button>
+            <select class="p-btn" id="pd-jump" aria-label="go to a month in the log" hidden></select>
           </div>
           <button type="button" class="p-end" data-cut title="tear the statement off">— ✂ — — — — — — — — — — — —</button>
         </div>

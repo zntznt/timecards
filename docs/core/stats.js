@@ -71,6 +71,10 @@ export function byDay(sessions           , now        , days = 14)              
   return out;
 }
 
+/** Does this run count toward `now`'s day? The same rule as byDay(), for a run still going:
+ *  what is shown as today's before a Save has to be what is there after it. */
+export const countsToday = (s         , now        ) => dayKey(s.startedAt) === dayKey(now);
+
                                                                                   
 
 /** Streak stats over days that have ANY tracked time.

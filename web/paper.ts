@@ -25,6 +25,16 @@ let printBusy = false;
 const paperEl = (k: PaperKind) =>
   k === "report" ? elPaperReport : k === "settings" ? elPaperSettings : elPaperDetailed;
 
+// Seeing paper arrive says enough; a screen reader is told what came out, or that it went.
+const NAMES: Record<PaperKind, string> = { report: "Receipt", detailed: "Statement", settings: "Setup sheet" };
+const say = (what: string) => { $("print-say").textContent = what; };
+const page = () => `Page ${pdPage} of ${pdPageEls.length}: ${pdPageEls[pdPage - 1]?.querySelector(".p-lbl")?.textContent}`;
+function sayPrinted(kind: PaperKind) {
+  const n = $("s-count").textContent;
+  say(`${NAMES[kind]} printed` + (kind === "detailed" ? `. ${page()}`
+    : kind === "report" ? `. ${n} ${n === "1" ? "item" : "items"}, total today ${$("s-total").textContent}` : ""));
+}
+
 function randTilt(): string { // a cut sheet drifts with a small random tilt — light paper
   const deg = 2 + Math.random() * 4;
   return (Math.random() < 0.5 ? -deg : deg).toFixed(2) + "deg";
@@ -47,6 +57,7 @@ async function printPaper(kind: PaperKind) {
     // printBusy stuck true blocks every print key — including SETUP, the only way
     // back to the sync settings that may have caused it.
     console.error("print failed", e);
+    say(`${NAMES[kind]} couldn't be printed`);
     printBusy = false;
     elPrinter.classList.remove("printing", "paper-is-out");
     return;
@@ -58,11 +69,12 @@ async function printPaper(kind: PaperKind) {
   el.classList.remove("cut");
   el.classList.remove("spooling"); void el.offsetWidth; el.classList.add("spooling");
   sndPrint();
-  setTimeout(() => { elPrinter.classList.remove("printing"); paperOut = kind; ready(); }, 750);
+  setTimeout(() => { elPrinter.classList.remove("printing"); paperOut = kind; sayPrinted(kind); ready(); }, 750);
 }
 function cutPaper() {
   if (!paperOut) return;
   printBusy = true;
+  say(`${NAMES[paperOut]} put away`);
   const el = paperEl(paperOut);
   sndCut();
   if (reducedMotion()) {
@@ -106,6 +118,10 @@ document.querySelectorAll<HTMLButtonElement>("[data-cut]").forEach(b => {
 // ── the DETAILED report: overview / one page per card / session log ──
 let pdPage = 1;
 let pdPageEls: HTMLElement[] = [];
+const LOG_ROWS = 12, FEW_PAGES = 5;            // up to this many, Next is quick enough
+const pdMonths = new Map<string, number>();    // each month in the log, and the page it begins on
+const elJump = $<HTMLSelectElement>("pd-jump");
+elJump.onchange = () => { sndTick(); showPdPage(pdMonths.get(elJump.value) ?? 1); };
 function pdRow(label: string, value: string): HTMLElement {
   const r = el("div", "p-row");
   r.append(el("span", "", label), el("b", "", value));
@@ -113,15 +129,24 @@ function pdRow(label: string, value: string): HTMLElement {
 }
 function showPdPage(n: number) {
   pdPage = Math.max(1, Math.min(pdPageEls.length, n));
+  // the month at the top of the page, unless the one just picked begins further down it
+  if (pdMonths.get(elJump.value) !== pdPage) elJump.value = pdPageEls[pdPage - 1]?.querySelector(".pd-day")?.textContent?.slice(0, 7) ?? "";
   const host = $("pd-pages"); host.innerHTML = "";
   if (pdPageEls[pdPage - 1]) host.appendChild(pdPageEls[pdPage - 1]);
   $("pd-pgno").textContent = String(pdPage);
   $("pd-pgtotal").textContent = String(pdPageEls.length);
-  ($("pd-prev") as HTMLButtonElement).disabled = pdPage === 1;
-  ($("pd-next") as HTMLButtonElement).disabled = pdPage === pdPageEls.length;
+  // aria-disabled, not disabled: switching off the button in use leaves the keyboard nowhere
+  $("pd-prev").setAttribute("aria-disabled", String(pdPage === 1));
+  $("pd-next").setAttribute("aria-disabled", String(pdPage === pdPageEls.length));
 }
-$("pd-prev").onclick = () => { sndTick(); showPdPage(pdPage - 1); };
-$("pd-next").onclick = () => { sndTick(); showPdPage(pdPage + 1); };
+function turnPage(by: 1 | -1) {
+  if (!pdPageEls[pdPage - 1 + by]) return;
+  sndTick();
+  showPdPage(pdPage + by);
+  say(page());
+}
+$("pd-prev").onclick = () => turnPage(-1);
+$("pd-next").onclick = () => turnPage(1);
 
 async function renderDetailed() {
   const { sessions, cards, timers, now } = await dev.statsData();
@@ -227,15 +252,16 @@ async function renderDetailed() {
     const head = el("div", "bd-card-head");
     const bar = document.createElement("u"); const fill = document.createElement("i");
     fill.style.width = `${pct}%`; bar.appendChild(fill);
-    head.append(el("span", "", c.name), bar, el("b", "", `${pct}% ・ wk ${shortDur(wkByCard.get(c.id) ?? 0)}`));
+    head.append(el("span", "", c.name), bar, el("b", "", `${pct}% ・ wk ${shortDur(wkByCard.get(c.cardId) ?? 0)}`));
     p4.appendChild(head);
   }
   pages.push(p4);
 
   // ── pages 5+: the LOG, grouped by day, chunked ──
-  const recents = Stats.recent(sessions, cards, timers, now, 60);
+  const recents = Stats.recent(sessions, cards, timers, now, sessions.length);
   const chunks: Array<typeof recents> = [];
-  for (let i = 0; i < recents.length; i += 12) chunks.push(recents.slice(i, i + 12));
+  for (let i = 0; i < recents.length; i += LOG_ROWS) chunks.push(recents.slice(i, i + LOG_ROWS));
+  pdMonths.clear();
   if (!chunks.length) {
     const pl = el("div", "");
     pl.append(el("h3", "p-lbl", "SESSION LOG"), el("div", "pd-note", "no sessions yet"));
@@ -244,9 +270,12 @@ async function renderDetailed() {
   chunks.forEach((chunk, ci) => {
     const pl = el("div", "");
     pl.appendChild(el("h3", "p-lbl", `SESSION LOG (${ci + 1}/${chunks.length})`));
+    const from = ci * LOG_ROWS + 1, to = from + chunk.length - 1;
+    pl.appendChild(el("div", "pd-note", `${from === to ? `SESSION ${from}` : `SESSIONS ${from}-${to}`} OF ${recents.length}`));
     let lastDay = "";
     for (const r of chunk) {
-      const day = isoDate(r.session.startedAt);
+      const day = isoDate(r.session.startedAt), month = day.slice(0, 7);
+      if (!pdMonths.has(month)) pdMonths.set(month, pages.length + 1);
       if (day !== lastDay) { lastDay = day; pl.appendChild(el("div", "pd-day", day)); }
       const when = new Date(r.session.startedAt);
       const sub = el("div", "pd-sub");
@@ -259,6 +288,8 @@ async function renderDetailed() {
     pages.push(pl);
   });
 
+  elJump.hidden = chunks.length <= FEW_PAGES;
+  elJump.replaceChildren(new Option("MONTH", ""), ...[...pdMonths.keys()].map(m => new Option(m, m)));
   pdPageEls = pages;
   showPdPage(1);
 }
@@ -269,8 +300,7 @@ async function renderStats() {
   const d = new Date(now);
   $("s-stamp").textContent = `${isoDate(now)}  ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
-  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
-  const today = sessions.filter(sn => sn.startedAt >= dayStart.getTime())
+  const today = sessions.filter(sn => Stats.countsToday(sn, now))
     .sort((a, b) => a.startedAt - b.startedAt);
   const cardName = new Map(cards.map(c => [c.id, c.name]));
   const timerName = new Map(timers.map(t => [t.id, t.name]));
@@ -285,12 +315,14 @@ async function renderStats() {
   }
   // a live run is on the tape too, marked — the receipt must agree with the LCD
   const v = await dev.view();
-  const live = v.card && v.timer && (v.state === "running" || v.state === "paused" || v.state === "finished")
-    ? v.elapsedMs : 0;
-  if (live) {
+  const run = v.timer?.liveSession;
+  // one that started before midnight will be saved under that day, so it isn't in today's total
+  const live = run && Stats.countsToday(run, now) ? v.elapsedMs : 0;
+  if (run && v.elapsedMs) {
+    const state = v.state === "finished" ? "time's up" : v.state;
     const li = el("li", "recent-item r-live");
-    li.append(el("span", "", `▸ ${v.card!.name} / ${v.timer!.name} (running)`),
-              el("span", "r-ms", fmtDuration(live)));
+    li.append(el("span", "", `▸ ${v.card!.name} / ${v.timer!.name} (${state}${live ? "" : `, counts for ${isoDate(run.startedAt)}`})`),
+              el("span", "r-ms", fmtDuration(v.elapsedMs)));
     items.appendChild(li);
   }
   if (!today.length && !live) items.appendChild(el("li", "stats-empty", "no sessions yet today"));

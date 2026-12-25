@@ -760,6 +760,158 @@ await test("restore: a setting cleared here stays cleared; a deleted card brings
   assert.equal((await dev.getCard(b.id))?.name, "B");
 });
 
+/** Two cards, a minute-long history to restore, and what the machine shows. */
+async function twoCards() {
+  const h = harness(), { dev } = h;
+  const a = await dev.createCard("A"), b = await dev.createCard("B", { defaultMode: "down", defaultTargetMs: 90_000 });
+  const machine = async () => { const v = await dev.view(); return [v.card?.name ?? null, v.state, v.elapsedMs, v.locked]; };
+  return { ...h, a, b, machine, file: async () => asFile(await dev.exportAll()) };
+}
+
+await test("restore: a running timer stays in the machine, and the backup's run waits on its card", async () => {
+  const { dev, tick, a, b, machine, file } = await twoCards();
+  await dev.tap(a.id); tick(4_000); await dev.lock();
+  const backup = await file();                              // A is in, running and locked
+  await dev.lock(); await dev.reset(); await dev.tap(b.id); tick(20_000);
+  const r = await dev.restore(backup);
+  assert.deepEqual(await machine(), ["B", "running", 20_000, false]);
+  assert.deepEqual([r.running, r.runsLeftOut], ["kept", 0]);
+  tick(5_000);
+  assert.deepEqual(await dev.restore(backup), r, "and again");
+  assert.deepEqual(await machine(), ["B", "running", 25_000, false]);
+  await dev.tap(a.id); tick(1_000);
+  assert.deepEqual(await machine(), ["A", "running", 5_000, false], "A carries on from the backup");
+});
+
+await test("restore: a running timer keeps its own lock, and an empty backup machine doesn't eject it", async () => {
+  const { dev, tick, a, machine, file } = await twoCards();
+  const empty = await file();
+  await dev.tap(a.id); await dev.lock(); tick(3_000);
+  assert.equal((await dev.restore(empty)).running, "kept");
+  assert.deepEqual(await machine(), ["A", "running", 3_000, true]);
+});
+
+await test("restore: with nothing running, the backup's card and lock go in as before", async () => {
+  const states: Array<[string, (t: Awaited<ReturnType<typeof twoCards>>) => Promise<unknown>]> = [
+    ["empty", async t => t.dev.eject()],
+    ["ready", async t => t.dev.slot(t.b.id)],
+    ["paused", async t => { await t.dev.tap(t.b.id); t.tick(9_000); await t.dev.stop(); }],
+    ["finished", async t => { await t.dev.tap(t.b.id); t.tick(200_000); }],
+  ];
+  for (const [state, make] of states) {
+    const t = await twoCards();
+    await t.dev.slot(t.a.id); await t.dev.lock();
+    const backup = await t.file();
+    await t.dev.lock(); await make(t);
+    assert.equal((await t.dev.view()).state, state);
+    const run = async () => { const l = (await t.dev.listTimers(t.b.id))[0].liveSession; return l && [l.id, T.runState(l, t.at()), T.elapsed(l, t.at())]; };
+    const held = await run();
+    assert.equal((await t.dev.restore(backup)).running, "none", state);
+    assert.deepEqual(await t.machine(), ["A", "ready", 0, true], state);
+    assert.deepEqual(await run(), held, `${state}: B keeps what it had`);
+  }
+});
+
+await test("restore: a run the backup says is saved is over, even if it still runs here", async () => {
+  const { dev, tick, a, b, machine, file } = await twoCards();
+  await dev.tap(b.id); tick(10_000);
+  const running = (await dev.view()).timer!.liveSession!;
+  await dev.slot(a.id);
+  const backup = await file();
+  backup.sessions.push({ ...running, endedAt: running.startedAt + 10_000 });
+  await dev.tap(b.id);
+  assert.equal((await dev.restore(backup)).running, "ended", "and it says so");
+  assert.deepEqual(await machine(), ["A", "ready", 0, false]);
+  assert.equal(await dev.totalMs(b.id), 10_000);
+});
+
+await test("restore: a running timer is left alone even by a copy that went further, on a clock that disagrees", async () => {
+  const here = harness(), there = harness();
+  const a = await here.dev.createCard("A");
+  await here.dev.tap(a.id); here.tick(4_000);
+  there.tick(600_000);                                     // ten minutes ahead
+  await there.dev.restore(asFile(await here.dev.exportAll()));
+  await there.dev.tap(a.id); there.tick(60_000);
+  const further = asFile(await there.dev.exportAll());
+  here.tick(6_000);
+  const r = await here.dev.restore(further);
+  assert.deepEqual([r.running, r.runsLeftOut], ["kept", 1]);
+  const v = await here.dev.view();
+  assert.deepEqual([v.state, v.elapsedMs], ["running", 10_000]);
+});
+
+await test("restore: a run paused here takes the copy that went on elsewhere", async () => {
+  const here = harness(), there = harness();
+  const a = await here.dev.createCard("A");
+  await here.dev.tap(a.id); here.tick(4_000); await here.dev.stop();
+  await there.dev.restore(asFile(await here.dev.exportAll()));
+  there.tick(9_000); await there.dev.tap(a.id); there.tick(6_000);
+  here.tick(20_000);
+  const r = await here.dev.restore(asFile(await there.dev.exportAll()));
+  assert.deepEqual([r.running, r.runsLeftOut, (await here.dev.view()).elapsedMs], ["none", 0, 10_000]);
+});
+
+await test("restore: a run half-saved here counts once, and what runs on since stays in the machine", async () => {
+  const { dev, store, tick, a, b, machine, file } = await twoCards();
+  await dev.slot(a.id);
+  const backup = await file();
+  await dev.tap(b.id); tick(5_000);
+  const run = (await dev.view()).timer!.liveSession!;
+  await store.putSession({ ...run, endedAt: run.startedAt + 5_000 });   // a Save cut off half-way
+  tick(2_000);
+  assert.equal((await dev.restore(backup)).running, "kept");
+  assert.deepEqual(await machine(), ["B", "running", 2_000, false]);
+  assert.equal(await dev.totalMs(b.id), 5_000);
+});
+
+await test("restore: reads all it needs first, so a late failed read can't call a finished restore an error", async () => {
+  const { dev, store, tick, a, file } = await twoCards();
+  await dev.tap(a.id); tick(4_000);
+  const backup = await file();
+  const calls: string[] = [];
+  for (const k of ["listSessions", "getTimer", "putTimer"] as const) {
+    const real = (store as any)[k].bind(store);
+    (store as any)[k] = (...x: unknown[]) => { calls.push(k); return real(...x); };
+  }
+  await dev.restore(backup);
+  assert.ok(!calls.slice(calls.lastIndexOf("putTimer") + 1).length, "nothing is read once the last timer is written");
+});
+
+await test("restore: says how many unfinished runs stayed in the file", async () => {
+  const { dev, tick, a, file } = await twoCards();
+  await dev.tap(a.id); tick(4_000);
+  const early = await file();
+  tick(6_000);
+  const later = await file();
+  assert.equal((await dev.restore(early)).runsLeftOut, 0, "an older copy of the run here loses nothing");
+  await dev.finish();
+  assert.equal((await dev.restore(later)).runsLeftOut, 0, "nor does one already saved");
+  const saved = harness();
+  await saved.dev.restore(early); await saved.dev.finish();
+  assert.equal((await saved.dev.restore(later)).runsLeftOut, 1, "unless it was saved with less time");
+  const other = harness();
+  await other.dev.restore(early);
+  assert.equal((await other.dev.restore(later)).runsLeftOut, 1, "six seconds are only in the file");
+  later.timers[0].liveSession!.id = "another";
+  await dev.tap(a.id);
+  assert.equal((await dev.restore(later)).runsLeftOut, 1, "a different run on a timer that has one");
+  tick(60_000);
+  assert.equal((await dev.restore(later)).runsLeftOut, 1, "however long the one here is");
+});
+
+await test("restore: no warning about unfinished time when the time here is longer", async () => {
+  for (const [here, left] of [["finish", 0], ["stop", 0], ["reset", 1]] as const) {
+    const { dev, tick } = harness(), card = await dev.createCard("Writing");
+    await dev.tap(card.id); tick(10_000);
+    const file = asFile(await dev.exportAll()), run = file.timers[0].liveSession!;
+    file.sessions = [{ ...run, endedAt: run.startedAt + 4_000 }];   // made right after a Save that was cut off
+    tick(54_000); await dev[here]();
+    const r = await dev.restore(asFile(file));
+    assert.equal(r.runsLeftOut, left, here);
+    assert.equal(await dev.totalMs(card.id), left ? 4_000 : 64_000, here);
+  }
+});
+
 await test("import: rows are written as given, which Undo relies on", async () => {
   const { dev } = harness();
   const card = await dev.createCard("Writing");

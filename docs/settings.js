@@ -68,9 +68,12 @@ $                  ("sb-import").onchange = async (e) => {
     const data = readBackup(await file.text());
     started = true;
     const counts = await inTurn(() => dev.restore(data));
-    $("sb-status").textContent = counts.cards + counts.timers + counts.sessions
+    $("sb-status").textContent = (counts.cards + counts.timers + counts.sessions
       ? `IMPORTED ${counts.cards} CARDS ・ ${counts.timers} TIMERS ・ ${counts.sessions} SESSIONS.`
-      : "THAT BACKUP IS EMPTY. YOUR CARDS AND HISTORY ARE AS THEY WERE" + (data.slot && !data.slot.cardId ? ", AND THE MACHINE IS EMPTY, AS IN THE BACKUP." : ".");
+      : "THAT BACKUP IS EMPTY. YOUR CARDS AND HISTORY ARE AS THEY WERE"
+        + (counts.running !== "kept" && data.slot && !data.slot.cardId ? ", AND THE MACHINE IS EMPTY, AS IN THE BACKUP." : "."))
+      + { kept: " YOUR TIMER KEPT RUNNING, SO ITS CARD STAYED IN.", ended: " THE RUN YOU HAD GOING WAS ALREADY SAVED, SO IT ENDED.", none: "" }[counts.running]
+      + (counts.runsLeftOut ? ` UNFINISHED RUNS WITH TIME THAT IS ONLY IN THE FILE: ${counts.runsLeftOut}.` : "");
     await renderAll();
   } catch (err) {
     // never an alert() — the message belongs on the paper the user is reading

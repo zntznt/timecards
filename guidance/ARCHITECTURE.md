@@ -116,7 +116,7 @@ Six rules keep it honest:
   foil in `app.css` shows instead. Nothing draws unless a light moved.
 - **Undo never runs two timers and never invents time.** Restored runs go through `thaw()`
   in `undo.ts`. A backup file goes through `Device.restore()`, which pauses its runs as of the backup
-  and keeps the names and settings already here.
+  and keeps the names and settings already here. A timer running here stays in the machine.
 - **One change at a time.** Anything that writes goes through `inTurn()` in `turn.ts`, or two
   changes at once could both start from the old state and one would vanish. `turn.test.ts`
   looks for writes that skip it. Read what a write depends on inside its turn: a wait can

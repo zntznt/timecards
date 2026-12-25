@@ -77,7 +77,7 @@ await test("the command line checks the file too, and leaves everything as it wa
       assert.equal(run("cards", "--json").stdout, before);
     }
     writeFileSync(path, JSON.stringify(file));
-    assert.deepEqual(JSON.parse(run("import", path, "--json").stdout), { cards: 2, timers: 2, sessions: 1 });
+    assert.deepEqual(JSON.parse(run("import", path, "--json").stdout), { cards: 2, timers: 2, sessions: 1, running: "none", runsLeftOut: 0 });
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 

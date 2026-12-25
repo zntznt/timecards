@@ -430,7 +430,9 @@ try {
       const file = argv[0];
       if (!file) die(`usage: timecards import <file.json>`);
       const counts = await dev.restore(readBackup(readFileSync(file, "utf8")));
-      out(`imported ${counts.cards} cards, ${counts.timers} timers, ${counts.sessions} sessions`, counts);
+      out(`imported ${counts.cards} cards, ${counts.timers} timers, ${counts.sessions} sessions`
+        + { kept: "\nyour timer kept running, so its card stayed in", ended: "\nthe run you had going was already saved, so it ended", none: "" }[counts.running]
+        + (counts.runsLeftOut ? `\nunfinished runs with time that is only in the file: ${counts.runsLeftOut}` : ""), counts);
       break;
     }
     case "rm": case "delete": {

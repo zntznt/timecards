@@ -134,8 +134,9 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .lcd-card { font-family: var(--display); font-weight: 900; font-size: 21px; line-height: 1.2; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lcd-timer { font-weight: 600; font-size: 18px; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lcd-row--foot { font-weight: 600; font-size: 17px; }
-.lcd-sub { flex: 1 1 auto; min-width: 0; }
+/* The message always shows whole. What doesn't fit beside it wraps to a second line, out of sight. */
+.lcd-row--foot { font-weight: 600; font-size: 17px; flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+.lcd-sub { flex: 1 0 auto; white-space: nowrap; }
 .lcd-today, .daycount { flex: 0 0 auto; white-space: nowrap; }
 .daycount:empty, .lcd-today:empty { display: none; }
 .daycount.passed, #device:is([data-state=running],[data-state=finished]) .lcd-sub { color: var(--lcd-live); }

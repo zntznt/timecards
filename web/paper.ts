@@ -121,7 +121,7 @@ let pdPageEls: HTMLElement[] = [];
 const LOG_ROWS = 12, FEW_PAGES = 5;            // up to this many, Next is quick enough
 const pdMonths = new Map<string, number>();    // each month in the log, and the page it begins on
 const elJump = $<HTMLSelectElement>("pd-jump");
-elJump.onchange = () => { sndTick(); showPdPage(pdMonths.get(elJump.value) ?? 1); };
+elJump.onchange = () => { sndTick(); showPdPage(pdMonths.get(elJump.value) ?? 1); say(page()); };
 function pdRow(label: string, value: string): HTMLElement {
   const r = el("div", "p-row");
   r.append(el("span", "", label), el("b", "", value));

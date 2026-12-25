@@ -8,6 +8,7 @@ import { art, emblemOf, DEFAULT_COLOR } from "./card-face.ts";
 import { markLive } from "./hand.ts";
 import { openHeld } from "./held-card.ts";
 import { flyTap } from "./motion.ts";
+import { onLate } from "./turn.ts";
 import { isPaperOut } from "./paper.ts";
 import { discardWithUndo, withdrawStale } from "./undo.ts";
 import { fmtDuration } from "../core/format.ts";
@@ -53,6 +54,12 @@ function notifyFinished(v: SlotView) {
     });
   } catch { /* unsupported here — the chime and the tab title still carry it */ }
 }
+
+/** The line under the digits. While a change waits its turn it says that instead: a press that
+ *  seems to do nothing gets pressed again. */
+let waiting = false;
+const showSub = (what: string) => { elSub.textContent = waiting ? "Waiting its turn" : what; };
+onLate(w => { waiting = w; renderDevice().catch(e => console.error("repaint failed", e)); });
 
 /** Speak a state change once. Deliberately carries NO digits: the tick calls
  *  renderDevice ten times a second, and a live region containing the readout would
@@ -173,13 +180,13 @@ export async function renderDevice(pre?: SlotView): Promise<SlotView> {
   elFinish.disabled = v.locked || !hasRun;
   elReset.disabled = elFinish.disabled || v.state === "finished";
 
-  if (v.state === "ready") elSub.textContent = "Tap the card to start";
-  else if (v.state === "running") elSub.textContent = v.mode === "down" ? "Counting down" : "Counting up";
-  else if (v.state === "paused") elSub.textContent = "Paused";
+  if (v.state === "ready") showSub("Tap the card to start");
+  else if (v.state === "running") showSub(v.mode === "down" ? "Counting down" : "Counting up");
+  else if (v.state === "paused") showSub("Paused");
   else if (v.state === "finished") {
     // NOT "saved": a finished round is still only timer.liveSession and is absent from
     // the card's total until an exit path banks it (repeat or Save).
-    elSub.textContent = "Time's up. Tap to repeat, or save it";
+    showSub("Time's up. Tap to repeat, or save it");
     const key = v.timer.id + ":" + (v.timer.liveSession?.id ?? "");
     if (alarmedFor !== key) {
       alarmedFor = key; lastChimeAt = Date.now(); playAlarm(v.alarmStyle);
@@ -196,7 +203,7 @@ export async function renderDevice(pre?: SlotView): Promise<SlotView> {
 
 /** Nothing to run: every control that needs a timer goes quiet. */
 function idle(sub: string, why: string) {
-  elSub.textContent = sub;
+  showSub(sub);
   elBigLabel.textContent = ""; elBigWord.textContent = "";
   elBig.setAttribute("aria-label", why);
   elBig.disabled = elFinish.disabled = elReset.disabled = true;

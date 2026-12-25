@@ -11,11 +11,20 @@
 
 let queue                   = Promise.resolve();
 export function inTurn   (fn                  )             {
-  const alone = () => navigator.locks ? acrossTabs(fn) : fn();
+  let isLate = false;
+  const timer = setTimeout(() => { isLate = true; if (++late === 1) tell(true); }, LATE_MS);
+  const start = () => { clearTimeout(timer); if (isLate && --late === 0) tell(false); return fn(); };
+  const alone = () => navigator.locks ? acrossTabs(start) : start();
   const result = queue.then(alone, alone);
   queue = result;
   return result;
 }
+
+/** Told true once a change has waited a second for its turn, here or in another tab, and false
+ *  when none is waiting any more. The change is never dropped: it still happens, in its turn. */
+const LATE_MS = 1000;
+let late = 0, tell                             = () => {};
+export const onLate = (fn                            ) => { tell = fn; };
 
 /** Wait for the browser's lock, and hold it while `fn` runs. Chromium can put a page away for its
  *  Back button in the middle of a change, lock and all, and one who was waiting already then

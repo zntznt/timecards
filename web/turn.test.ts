@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { Device } from "../core/device.ts";
 import { SqliteStore } from "../core/sqlite-store.ts";
-import { inTurn, pressInTurn } from "./turn.ts";
+import { inTurn, onLate, pressInTurn } from "./turn.ts";
 
 let passed = 0;
 async function test(name: string, fn: () => Promise<void>) { await fn(); passed++; console.log(`  ok  ${name}`); }
@@ -148,6 +148,21 @@ await test("while it waits for another tab it asks again and gives up, and stops
     globalThis.setInterval = tick; globalThis.clearInterval = untick;
     if (was) Object.defineProperty(navigator, "locks", was); else delete (navigator as any).locks;
   }
+});
+
+await test("a change that waits longer than a second is said to be waiting, once, and still happens", async () => {
+  const said: boolean[] = [], order: string[] = [];
+  onLate(w => { said.push(w); });
+  let open = () => {};
+  const long = inTurn(() => new Promise<void>(r => { open = r; })), a = inTurn(async () => { order.push("a"); }), b = inTurn(async () => { order.push("b"); });
+  while (!said.length) await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual([said, order], [[true], []]);
+  open();
+  await Promise.all([long, a, b]);
+  assert.deepEqual([said, order], [[true, false], ["a", "b"]]);
+  await inTurn(async () => {});
+  assert.equal(said.length, 2, "a quick one says nothing");
+  onLate(() => {});
 });
 
 console.log(`\n${passed} turn checks passed.`);

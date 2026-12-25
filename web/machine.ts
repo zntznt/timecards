@@ -106,6 +106,7 @@ export async function renderDevice(pre?: SlotView): Promise<SlotView> {
   // A tap is two writes (load, then press). A tick that read storage around one would
   // paint the half-way state, or a stale one, for a frame. The tap paints its own result.
   if (!pre && taps !== live.taps && live.view) return live.view;
+  if (pre) waiting = false; // what a press has just done is shown at once, and stays
   live.view = v;            // set HERE, not at the end — there are early returns below
   withdrawStale(v);
   liveUpSession = null;     // disarm the hundredths loop; the running branch re-arms it.
@@ -151,7 +152,7 @@ export async function renderDevice(pre?: SlotView): Promise<SlotView> {
     elTimerName.textContent = "";
     setReadout("--:--");
     idle("Add a timer to begin", "this card has no timers yet");
-    announce(`${v.card!.name}. Add a timer to begin`);
+    announce(`${v.card!.name}. ${elSub.textContent}`);
     return v;
   }
   elTimerName.textContent = v.timer.name;

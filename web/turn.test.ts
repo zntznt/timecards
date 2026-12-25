@@ -155,7 +155,8 @@ await test("a change that waits longer than a second is said to be waiting, once
   onLate(w => { said.push(w); });
   let open = () => {};
   const long = inTurn(() => new Promise<void>(r => { open = r; })), a = inTurn(async () => { order.push("a"); }), b = inTurn(async () => { order.push("b"); });
-  while (!said.length) await new Promise(r => setTimeout(r, 20));
+  const until = async (n: number) => { for (let i = 0; i < 250 && said.length < n; i++) await new Promise(r => setTimeout(r, 20)); };
+  await until(1);
   assert.deepEqual([said, order], [[true], []]);
   open();
   await Promise.all([long, a, b]);
@@ -168,10 +169,16 @@ await test("a change that waits longer than a second is said to be waiting, once
   assert.equal(said.length, 2);
   // one that waited and then fails takes its word back too
   const hold = inTurn(() => new Promise<void>(r => { open = r; })), fails = inTurn(async () => { throw new Error("no"); });
-  while (said.length < 3) await new Promise(r => setTimeout(r, 20));
+  await until(3);
   open();
   await hold; await assert.rejects(fails, /no/);
   assert.deepEqual(said.slice(2), [true, false]);
+  // and one that never gets to start, as the browser refuses it the lock
+  const was = Object.getOwnPropertyDescriptor(navigator, "locks");
+  Object.defineProperty(navigator, "locks", { configurable: true, value: { request: async (_: string, a: unknown, b?: unknown) => { if (b) return; await until(5); throw new Error("no lock"); } } });
+  try { await assert.rejects(inTurn(async () => {}), /no lock/); }
+  finally { if (was) Object.defineProperty(navigator, "locks", was); else delete (navigator as any).locks; }
+  assert.deepEqual(said.slice(4), [true, false]);
   onLate(() => {});
 });
 

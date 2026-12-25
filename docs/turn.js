@@ -4,12 +4,29 @@
 //
 // Never call inTurn() inside inTurn(): it would wait for itself. Repainting only reads, so
 // it doesn't queue.
+//
+// Every tab has a queue of its own but they share the storage, so the browser's lock keeps
+// them apart: a restore can take seconds, and a Save in another tab must not land inside it.
+// It is let go when a tab closes. Without one (a page not served over https), it is per tab.
 
 let queue                   = Promise.resolve();
 export function inTurn   (fn                  )             {
-  const result = queue.then(fn, fn);
+  const alone = () => navigator.locks ? acrossTabs(fn) : fn();
+  const result = queue.then(alone, alone);
   queue = result;
   return result;
+}
+
+/** Wait for the browser's lock, and hold it while `fn` runs. Chromium can put a page away for its
+ *  Back button in the middle of a change, lock and all, and one who was waiting already then
+ *  waits for good. What makes it drop that page is a second request that is given up, so make
+ *  one every second. Left pending it does nothing: keep the signal. */
+function acrossTabs   (fn                  )             {
+  const again = setInterval(() => {
+    navigator.locks.request("timecards", { signal: AbortSignal.timeout?.(200) }, () => {}).catch(() => {});
+  }, 1000);
+  const enough = () => clearInterval(again);
+  return navigator.locks.request("timecards", () => { enough(); return fn(); }).finally(enough)              ;
 }
 
 /** A press on the machine is about the timer on screen, `seen`. If another one is in by the

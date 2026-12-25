@@ -102,4 +102,52 @@ await test("every write in the web app waits its turn", async () => {
   assert.match(readFileSync(new URL("undo.ts", dir), "utf8"), /await inTurn\(restore\)/, "and that is a turn");
 });
 
+await test("two tabs take turns too: a Save in one never lands inside a restore in the other", async () => {
+  const other: typeof import("./turn.ts") = await import(`./turn.ts${"?tab=2"}`);      // a module of its own, as another tab has
+  let last: Promise<unknown> = Promise.resolve();
+  const was = Object.getOwnPropertyDescriptor(navigator, "locks");
+  Object.defineProperty(navigator, "locks", { configurable: true, value: {
+    request: (name: string, fn: () => Promise<unknown>) => { assert.equal(name, "timecards"); const r = last.then(fn); last = r.catch(() => {}); return r; } } });
+  try {
+    for (let k = 1; ; k++) {
+      const { dev, card, backup, close, during } = await running();
+      const hit = await during(k, () => inTurn(() => dev.restore(backup)), () => other.inTurn(() => dev.finish()));
+      const history = await dev.listSessions(card.id), timer = (await dev.listTimers(card.id))[0];
+      close();
+      if (!hit) { assert.ok(k > 10); break; }
+      assert.equal(history.length, 1);
+      assert.equal(history[0].endedAt! - history[0].startedAt - history[0].pausedMs, 6 * 60_000, `held at call ${k}`);
+      assert.equal(timer.liveSession, null, `held at call ${k}: saved, so not on its timer as well`);
+    }
+    await assert.rejects(inTurn(async () => { throw new Error("no"); }), /no/);
+    assert.equal(await other.inTurn(async () => 7), 7, "a change that fails doesn't keep the others out");
+  } finally { if (was) Object.defineProperty(navigator, "locks", was); else delete (navigator as any).locks; }
+});
+
+await test("while it waits for another tab it asks again and gives up, and stops once it has its turn", async () => {
+  const was = Object.getOwnPropertyDescriptor(navigator, "locks"), tick = globalThis.setInterval, untick = globalThis.clearInterval;
+  let again = () => {}, stopped = 0, grant = () => {};
+  const asked: Array<AbortSignal | undefined> = [];
+  Object.defineProperty(navigator, "locks", { configurable: true, value: { request: (_: string, a: any, b?: any) => {
+    if (!b) return new Promise((yes, no) => { grant = () => { a().then(yes, no); }; });        // the change itself
+    asked.push(a.signal);
+    return new Promise((_yes, no) => a.signal?.addEventListener("abort", () => no(a.signal.reason)));
+  } } });
+  globalThis.setInterval = ((fn: () => void) => { again = fn; return 7; }) as any;
+  globalThis.clearInterval = ((id: unknown) => { if (id === 7) stopped++; }) as any;
+  try {
+    const done = inTurn(async () => { assert.equal(stopped, 1, "no more asking once it is our turn"); return "done"; });
+    await Promise.resolve(); await Promise.resolve();
+    again(); again();
+    assert.equal(asked.length, 2);
+    for (let i = 0; i < 100 && !asked.every(s => s?.aborted); i++) await new Promise(r => setTimeout(r, 20));
+    assert.ok(asked.every(s => s?.aborted), "given up by itself");
+    grant();
+    assert.equal(await done, "done");
+  } finally {
+    globalThis.setInterval = tick; globalThis.clearInterval = untick;
+    if (was) Object.defineProperty(navigator, "locks", was); else delete (navigator as any).locks;
+  }
+});
+
 console.log(`\n${passed} turn checks passed.`);

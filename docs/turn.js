@@ -4,10 +4,15 @@
 //
 // Never call inTurn() inside inTurn(): it would wait for itself. Repainting only reads, so
 // it doesn't queue.
+//
+// Every tab has a queue of its own but they share the storage, so the browser's lock keeps
+// them apart: a restore can take seconds, and a Save in another tab must not land inside it.
+// It is let go when a tab closes. Without one (a page not served over https), it is per tab.
 
 let queue                   = Promise.resolve();
 export function inTurn   (fn                  )             {
-  const result = queue.then(fn, fn);
+  const alone = () => navigator.locks ? navigator.locks.request("timecards", fn) : fn();
+  const result = queue.then(alone, alone);
   queue = result;
   return result;
 }

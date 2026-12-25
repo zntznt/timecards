@@ -11,10 +11,22 @@
 
 let queue                   = Promise.resolve();
 export function inTurn   (fn                  )             {
-  const alone = () => navigator.locks ? navigator.locks.request("timecards", fn) : fn();
+  const alone = () => navigator.locks ? acrossTabs(fn) : fn();
   const result = queue.then(alone, alone);
   queue = result;
   return result;
+}
+
+/** Wait for the browser's lock, and hold it while `fn` runs. Chromium can put a page away for its
+ *  Back button in the middle of a change, lock and all. It drops that page when someone else
+ *  asks for the lock, but not for one who was waiting already. So ask again every second, and
+ *  give up on that at once: it never takes a turn. */
+function acrossTabs   (fn                  )             {
+  const again = setInterval(() => {
+    navigator.locks.request("timecards", { signal: AbortSignal.timeout?.(200) }, () => {}).catch(() => {});
+  }, 1000);
+  const enough = () => clearInterval(again);
+  return navigator.locks.request("timecards", () => { enough(); return fn(); }).finally(enough)              ;
 }
 
 /** A press on the machine is about the timer on screen, `seen`. If another one is in by the

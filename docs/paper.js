@@ -122,6 +122,7 @@ const LOG_ROWS = 12, FEW_PAGES = 5;            // up to this many, Next is quick
 const pdMonths = new Map                ();    // each month in the log, and the page it begins on
 const elJump = $                   ("pd-jump");
 elJump.onchange = () => { sndTick(); showPdPage(pdMonths.get(elJump.value) ?? 1); say(page()); };
+const inDays = (n        ) => `${n} DAY${n === 1 ? "" : "S"}`;
 function pdRow(label        , value        )              {
   const r = el("div", "p-row");
   r.append(el("span", "", label), el("b", "", value));
@@ -184,8 +185,8 @@ async function renderDetailed() {
     pdRow("AVG / ACTIVE DAY", shortDur(total / Math.max(1, st.activeDays))),
     pdRow("AVG SESSION", shortDur(total / Math.max(1, sessions.length))),
     pdRow("LONGEST SESSION", longestMs ? `${fmtDuration(longestMs)} (${isoDate(longestAt)})` : "—"),
-    pdRow("STREAK", `${st.current} DAYS`),
-    pdRow("BEST STREAK", `${st.longest} DAYS`),
+    pdRow("STREAK", inDays(st.current)),
+    pdRow("BEST STREAK", inDays(st.longest)),
   );
   pages.push(p1);
 
@@ -361,5 +362,5 @@ async function renderStats() {
 
   // the loyalty line
   const st = Stats.streaks(sessions, now);
-  $("s-loyalty").textContent = `STREAK ${st.current} DAYS 🔥 ・ BEST ${st.longest}`;
+  $("s-loyalty").textContent = `STREAK ${inDays(st.current)} 🔥 ・ BEST ${st.longest}`;
 }

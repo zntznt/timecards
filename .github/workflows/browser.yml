@@ -1,0 +1,35 @@
+# The receipt's scissors in a real browser: one short job, only when the web app changes.
+# It uses the Chrome already on GitHub's machine. The driver goes in a temporary folder,
+# at a fixed version, so the project itself still has no dependencies. No secrets, and
+# nothing here publishes.
+name: browser
+
+on:
+  pull_request:
+    paths: ['web/**', 'docs/**', '.github/workflows/browser.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  receipt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    name: receipt scissors in Chrome
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: mkdir "$PLAYWRIGHT_DIR" && npm install --prefix "$PLAYWRIGHT_DIR" --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
+        env:
+          PLAYWRIGHT_DIR: ${{ runner.temp }}/pw
+      - run: node web/tear.browser.mjs
+        env:
+          PLAYWRIGHT_DIR: ${{ runner.temp }}/pw

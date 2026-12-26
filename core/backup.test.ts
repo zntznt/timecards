@@ -63,9 +63,13 @@ await test("a backup writes nothing, so it can't disturb a Save going on in anot
   const saved = new Promise<void>(r => { half = r; }), rest = new Promise<void>(r => { go = r; });
   const save = device({ putTimer: async (timer: any) => { half(); await rest; return store.putTimer(timer); } }).finish();
   await saved; t += 80;                               // in the history, and not yet off its timer
-  const no = (what: string) => async () => { throw new Error(`a backup called ${what}`); };
-  await device(Object.fromEntries(["createCard", "updateCard", "deleteCard", "putTimer", "deleteTimer", "putSession", "setSlot"].map(k => [k, no(k)]))).exportAll();
+  const wrote: string[] = [], writes = ["createCard", "updateCard", "deleteCard", "putTimer", "deleteTimer", "putSession", "setSlot"];
+  await device(Object.fromEntries(writes.map(k => [k, async (...a: unknown[]) => {
+    wrote.push(k); go(); await save;                  // the worst moment: the Save ends just before this write
+    return (store as any)[k](...a);
+  }]))).exportAll();
   go(); await save; t += 60_000;
+  assert.deepEqual(wrote, []);
   const v = await device({}).view();
   assert.deepEqual([v.state, v.elapsedMs, await device({}).totalMs(card.id)], ["ready", 0, 60_000]);
 });

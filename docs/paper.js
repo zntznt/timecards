@@ -86,7 +86,7 @@ function cutPaper() {
   say(`${NAMES[paperOut]} put away`);
   const el = paperEl(paperOut);
   // the scissors go with the paper: leave the keyboard on the key that prints another
-  if (el.contains(document.activeElement)) $(`print-${paperOut}`).focus({ preventScroll: true });
+  if (el.querySelector(":focus-visible")) $(`print-${paperOut}`).focus({ preventScroll: true });
   if (!el.classList.contains("torn")) sndCut();   // torn by hand: heard already
   if (reducedMotion()) {
     putAway(el); feedStubBack(ready);
@@ -123,7 +123,7 @@ $("print-settings").onclick = () => pressPrintKey("settings");
 document.querySelectorAll                   ("[data-cut]").forEach(b => {
   b.onclick = (e) => {
     if (printBusy || !paperOut || !paperEl(paperOut).contains(b)) return;   // each cuts its own sheet
-    if (!(pulled && e.detail)) cutPaper();                                  // detail 0: the keyboard
+    if (!(b === elPull && pulled && e.detail)) cutPaper();                  // detail 0: the keyboard
   };
 });
 
@@ -169,7 +169,7 @@ function letGo() {
   if (reducedMotion()) return ready();
   sheet.animate([{ transform: from || "none" }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.3,1.7,.5,1)" }).finished.finally(ready);
 }
-for (const type of ["pointerup", "pointercancel"]         ) elPull.addEventListener(type, (e) => { if (grab?.id === e.pointerId) letGo(); });
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]         ) elPull.addEventListener(type, (e) => { if (grab?.id === e.pointerId) letGo(); });
 window.addEventListener("blur", letGo);
 
 // ── the DETAILED report: overview / one page per card / session log ──

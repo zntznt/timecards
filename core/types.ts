@@ -168,6 +168,9 @@ export interface Storage {
 
   // Timers (live config + in-progress session live here)
   putTimer(timer: Timer): Promise<void>;
+  /** Swap the run on a timer, only if the whole of `was` is still what is on it: checked and
+   *  written in ONE step, and nothing else of the timer is touched. Otherwise do nothing. */
+  replaceRun(timerId: string, was: Session, next: Session | null): Promise<void>;
   getTimer(id: string): Promise<Timer | null>;
   /** All timers for a card, ordered by `order`. */
   listTimers(cardId: string): Promise<Timer[]>;

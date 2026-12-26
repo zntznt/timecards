@@ -63,5 +63,7 @@ Node and the browser; only the `createClient` import differs (npm package vs esm
 CDN). See `guidance/EXTENDING.md`.
 
 **Conflict handling is last-writer-wins** (upsert by id). For a single user across
-their own devices that's fine. True multi-device-simultaneous-edit conflict
+their own devices that's fine. Opening the app never overwrites a run that changed on
+another device meanwhile; pressing something on two devices at the same moment still can.
+True multi-device-simultaneous-edit conflict
 resolution isn't implemented — it's not needed for personal sync.

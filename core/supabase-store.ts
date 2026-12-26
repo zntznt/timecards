@@ -85,6 +85,11 @@ export class SupabaseStore implements Storage {
 
   // ── Timers (upsert: insert-or-replace by id) ──────────────────
   async putTimer(t: Timer) { this.check(await this.sb.from("timers").upsert(this.timerRow(t))); }
+  /** One update, so Postgres checks and writes in one step. live_session is jsonb: it is compared
+   *  by value. NOT YET TRIED ON A REAL PROJECT: a filter that never matched would give no error. */
+  async replaceRun(id: string, was: Session, next: Session | null) {
+    this.check(await this.sb.from("timers").update({ live_session: next }).eq("id", id).eq("live_session", JSON.stringify(was)));
+  }
   async getTimer(id: string) {
     const d = this.check(await this.sb.from("timers").select("*").eq("id", id).maybeSingle());
     return d ? this.toTimer(d) : null;

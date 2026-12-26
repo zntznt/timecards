@@ -72,6 +72,14 @@ export class IdbStore implements Storage {
   }
 
   async putTimer(t: Timer) { await tx(await this.dbp, "timers", "readwrite", s => s.put(t)); }
+  async replaceRun(id: string, was: Session, next: Session | null) {
+    const t = (await this.dbp).transaction("timers", "readwrite"), rows = t.objectStore("timers"), got = rows.get(id);
+    got.onsuccess = () => {
+      const now: Timer | undefined = got.result;
+      if (now && JSON.stringify(now.liveSession) === JSON.stringify(was)) rows.put({ ...now, liveSession: next });
+    };
+    await new Promise<void>((resolve, reject) => { t.oncomplete = () => resolve(); t.onabort = () => reject(t.error ?? new Error("the write was cut off")); });
+  }
   async getTimer(id: string) { return (await tx<Timer | undefined>(await this.dbp, "timers", "readonly", s => s.get(id))) ?? null; }
   async listTimers(cardId: string) {
     const all = await getAllByIndex<Timer>(await this.dbp, "timers", "byCard", cardId);

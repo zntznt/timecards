@@ -24,6 +24,10 @@ class MemStore implements Storage {
   }
   async getCardByNfc(uid: string) { return [...this.cards.values()].find(c => c.nfcUid === uid) ?? null; }
   async putTimer(t: Timer) { this.timers.set(t.id, t); }
+  async replaceRun(id: string, was: Session, next: Session | null) {
+    const t = this.timers.get(id);
+    if (t && JSON.stringify(t.liveSession) === JSON.stringify(was)) this.timers.set(id, { ...t, liveSession: next });
+  }
   async getTimer(id: string) { return this.timers.get(id) ?? null; }
   async listTimers(cardId: string) { return [...this.timers.values()].filter(t => t.cardId === cardId).sort((a, b) => a.order - b.order); }
   async deleteTimer(id: string) { this.timers.delete(id); }
@@ -975,7 +979,7 @@ async function cutAtEachWrite(make: () => Promise<ReturnType<typeof harness> & {
   for (let cut = 1; ; cut++) {
     const w = await make(), store = w.store as any, real: Record<string, any> = {};
     let writes = 0;
-    for (const k of ["createCard", "updateCard", "deleteCard", "putTimer", "deleteTimer", "putSession", "setSlot"]) {
+    for (const k of ["createCard", "updateCard", "deleteCard", "putTimer", "replaceRun", "deleteTimer", "putSession", "setSlot"]) {
       real[k] = store[k];
       store[k] = async (...a: unknown[]) => { if (++writes === cut) throw new Error("cut off"); return real[k].apply(store, a); };
     }
@@ -1063,6 +1067,55 @@ await test("settle: after a Save that was cut off, what ran on since is a run of
     assert.deepEqual([w.state, w.elapsedMs, w.remainingMs], after === "nothing" ? ["ready", 0, null] : [v.state, since, v.remainingMs], after);
     if (since) { await dev.finish(); assert.equal(await dev.totalMs(card.id), 64_000 + since); }
     assert.equal(before.timer?.id, w.timer?.id);
+  }
+});
+
+/** Another device on the same synced storage. Its next write to a timer waits: `half` is when it gets there, `go` lets it. */
+function device(h: ReturnType<typeof harness>, ahead = 0) {
+  let there = () => {}, go = () => {}, n = 0;
+  const half = new Promise<void>(r => { there = r; }), open = new Promise<void>(r => { go = r; });
+  const store = new Proxy(h.store, { get: (s: any, k) => typeof s[k] !== "function" ? s[k]
+    : k !== "putTimer" && k !== "replaceRun" ? s[k].bind(s) : async (...a: unknown[]) => { there(); await open; return s[k](...a); } });
+  return { dev: new Device(store, () => h.at() + ahead, () => `other${ahead}${n++}`), half, go };
+}
+
+await test("opening the page while another device saves leaves alone whatever that device did", async () => {
+  const min = 60_000;
+  for (const [what, act, down, ahead, last, state, live] of [
+    ["a Save", "finish", null, 0, "page", "ready", 0],
+    ["a Save, by clocks five minutes apart", "finish", null, 5 * min, "page", "ready", 0],
+    ["a Save that ends after the page has written", "finish", null, 0, "save", "ready", 0],
+    ["the big button's next round", "press", 4 * min, 0, "page", "running", min],
+    ["Repeat on a stopwatch", "repeat", null, 0, "page", "running", min],
+  ] as const) {
+    const h = harness(), card = await h.dev.createCard("Writing", down ? { defaultMode: "down", defaultTargetMs: down } : {});
+    await h.dev.tap(card.id); h.tick(4 * min);
+    const a = device(h), b = device(h, ahead);
+    const save = a.dev[act](); await a.half;               // in the history, and still on its timer
+    h.tick(50);
+    const page = b.dev.settle(); await Promise.race([b.half, page]);
+    for (const [end, x] of last === "page" ? [[save, a], [page, b]] as const : [[page, b], [save, a]] as const) { x.go(); await end; }
+    h.tick(min);
+    const v = await h.dev.view();
+    assert.deepEqual([v.state, Math.round(v.elapsedMs / 1000) * 1000, await h.dev.totalMs(card.id)], [state, live, 4 * min], what);
+  }
+});
+
+await test("opening the page after a Save that was cut off puts it right, and keeps a pause and a name given meanwhile", async () => {
+  const min = 60_000;
+  for (const [what, wait, paused] of [["at once", 0, false], ["two minutes later", 2 * min, false], ["paused and renamed as the page opens", 2 * min, true]] as const) {
+    const h = harness(), card = await h.dev.createCard("Writing");
+    await h.dev.tap(card.id); h.tick(4 * min);
+    const run = (await h.dev.view()).timer!.liveSession!;
+    await h.store.putSession(T.stop(run, h.at())); h.tick(wait + 50);
+    const b = device(h), page = b.dev.settle(); await b.half;
+    if (paused) { await h.dev.stop(); await h.dev.configureTimer((await h.dev.view()).timer!.id, { name: "Draft" }); }
+    b.go(); await page; h.tick(min);
+    await h.dev.settle();                                    // the next page load
+    const v = await h.dev.view();
+    assert.deepEqual([v.state, v.elapsedMs, await h.dev.totalMs(card.id)], [paused ? "paused" : "running", wait + 50 + (paused ? 0 : min), 4 * min], what);
+    if (paused) assert.equal(v.timer!.name, "Draft");
+    assert.equal(await h.dev.settle(), false, "nothing more to do");
   }
 });
 

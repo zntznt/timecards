@@ -72,6 +72,14 @@ export class IdbStore                    {
   }
 
   async putTimer(t       ) { await tx(await this.dbp, "timers", "readwrite", s => s.put(t)); }
+  async replaceRun(id        , was         , next                ) {
+    const t = (await this.dbp).transaction("timers", "readwrite"), rows = t.objectStore("timers"), got = rows.get(id);
+    got.onsuccess = () => {
+      const now                    = got.result;
+      if (now && JSON.stringify(now.liveSession) === JSON.stringify(was)) rows.put({ ...now, liveSession: next });
+    };
+    await new Promise      ((resolve, reject) => { t.oncomplete = () => resolve(); t.onabort = () => reject(t.error ?? new Error("the write was cut off")); });
+  }
   async getTimer(id        ) { return (await tx                   (await this.dbp, "timers", "readonly", s => s.get(id))) ?? null; }
   async listTimers(cardId        ) {
     const all = await getAllByIndex       (await this.dbp, "timers", "byCard", cardId);

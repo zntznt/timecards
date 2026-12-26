@@ -191,6 +191,10 @@ export class SqliteStore implements Storage {
       .run(t.id, t.cardId, t.name, t.mode, t.targetMs, t.alarmStyle,
            t.liveSession ? JSON.stringify(t.liveSession) : null, t.order, t.createdAt);
   }
+  async replaceRun(id: string, was: Session, next: Session | null) {
+    this.db.prepare(`UPDATE timers SET live_session = ? WHERE id = ? AND live_session = ?`)
+      .run(next && JSON.stringify(next), id, JSON.stringify(was));
+  }
   async getTimer(id: string) { const r = this.db.prepare(`SELECT * FROM timers WHERE id = ?`).get(id); return r ? this.toTimer(r) : null; }
   async listTimers(cardId: string) { return this.db.prepare(`SELECT * FROM timers WHERE card_id = ? ORDER BY ord`).all(cardId).map(r => this.toTimer(r)); }
   async deleteTimer(id: string) { this.db.prepare(`DELETE FROM timers WHERE id = ?`).run(id); }

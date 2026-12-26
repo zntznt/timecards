@@ -515,7 +515,9 @@ export class Device {
       const ms = T.elapsed(done, now);
       const since = T.elapsed(run, now) > ms ? { ...run, id: this.newId(), startedAt: run.startedAt + ms,
         ...(run.targetMs && { targetMs: run.targetMs - ms, fullMs: run.fullMs ?? run.targetMs }) } : null;
-      await this.store.putTimer({ ...timer, liveSession: since });
+      // This may be no cut-off Save but one another synced device is in the middle of. By now it
+      // may have finished, paused, or begun the next run: then that stands. The next look sees it.
+      await this.store.replaceRun(timer.id, run, since);
       changed = true;
     }
     const slot = await this.store.getSlot();

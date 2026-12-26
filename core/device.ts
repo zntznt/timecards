@@ -37,7 +37,7 @@ export function defaultTimerName(mode: TimerMode, targetMs: number | null): stri
 }
 
 /** What ran on after `done` was saved from `run`: a run of its own, or null. Its id is always the
- *  same, so that a backup and the app know it for one run and never count it twice. */
+ *  same, so that restoring a backup made before settle() doesn't count it a second time. */
 function ranOn(run: Session, done: Session, now: number): Session | null {
   const ms = T.elapsed(done, now);
   return T.elapsed(run, now) > ms ? { ...run, id: `${run.id}-on`, startedAt: run.startedAt + ms,
@@ -448,19 +448,13 @@ export class Device {
   // ── Portability: export / import the whole dataset ──────────────
   // Used for backups and for moving between storage backends (local ↔ Supabase).
 
-  /** Snapshot the entire dataset as a plain JSON-able object. What a Save cut off half-way left
-   *  is put right in the copy, as settle() would. It only reads: another device may be in the
-   *  middle of that Save, and writing here could set its timer going again. */
+  /** Snapshot the entire dataset as a plain JSON-able object. */
   async exportAll(): Promise<TimecardsExport> {
     const cards = await this.store.listCards();
-    const stored = (await Promise.all(cards.map(c => this.store.listTimers(c.id)))).flat();
-    const sessions = await this.store.listSessions(), saved = new Map(sessions.map(s => [s.id, s]));
-    const slot = await this.store.getSlot(), now = this.now();
-    const timers = stored.map(t => {
-      const run = t.liveSession, done = run && saved.get(run.id);
-      return done ? { ...t, liveSession: ranOn(run, done, now) } : t;
-    });
-    return { version: 1, exportedAt: now, cards, timers, sessions, slot };
+    const timers = (await Promise.all(cards.map(c => this.store.listTimers(c.id)))).flat();
+    const sessions = await this.store.listSessions();
+    const slot = await this.store.getSlot();
+    return { version: 1, exportedAt: this.now(), cards, timers, sessions, slot };
   }
 
   /** Bring back a backup file. A run that was going when it was made returns paused at that
@@ -474,14 +468,16 @@ export class Device {
   async restore(backup: TimecardsExport): Promise<{ cards: number; timers: number; sessions: number; running: "kept" | "ended" | "none"; runsLeftOut: number }> {
     await this.settle();
     const now = this.now(), at = backup.exportedAt ?? now;
-    const saved = await this.historyWith(backup.sessions ?? []);
+    const saved = await this.historyWith(backup.sessions ?? []), filed = new Set((backup.sessions ?? []).map(s => s.id));
     const { state, timer: mine } = await this.view();
     const running = state !== "running" ? "none" : saved.has(mine!.liveSession!.id) ? "ended" : "kept";
     const slot = running === "kept" ? await this.getSlot() : backup.slot;
 
     let runsLeftOut = 0;
     const timers = await Promise.all((backup.timers ?? []).map(async t => {
-      const here = await this.store.getTimer(t.id), run = t.liveSession && T.pause(t.liveSession, at);
+      const here = await this.store.getTimer(t.id), held = t.liveSession && T.pause(t.liveSession, at);
+      // both saved and live in the file: its Save was cut off, and only what ran on is unfinished
+      const run = held && filed.has(held.id) ? ranOn(held, saved.get(held.id)!, now) : held;
       const own = here?.liveSession && !saved.has(here.liveSession.id) ? here.liveSession : null;
       const leaveAlone = own && ((running === "kept" && t.id === mine!.id) || !T.wentFurther(run, own, now));
       const stays = run && (saved.get(run.id) ?? (leaveAlone ? own : run));

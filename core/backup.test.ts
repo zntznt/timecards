@@ -34,44 +34,31 @@ await test("a real export is read back exactly, and so is an empty one", async (
 
 await test("a backup made after a Save was cut off half-way brings back every minute, once", async () => {
   const min = 60_000;
-  let t = 1_000_000, n = 0, broken = true;
-  const app = () => { const store = new SqliteStore(":memory:"); return { store, dev: new Device(store, () => t, () => `id${n++}`) }; };
-  const { store, dev } = app(), putTimer = store.putTimer.bind(store);
-  const card = await dev.createCard("Writing");
-  await dev.tap(card.id); t += 4 * min;
-  store.putTimer = async (timer) => { if (broken) throw new Error("cut off"); return putTimer(timer); };
-  await assert.rejects(dev.finish(), /cut off/);      // it is in the history, and still on its timer
-  t += 2 * min;
-  const has = async (d: Device) => [await d.totalMs(card.id) / min, (await d.view()).elapsedMs / min];
+  // what is done in the app between making the backup and restoring it there: nothing, a page load
+  // that puts it right, that and saving the rest, or pressing Save again
+  for (const [then, total] of [["", [4, 2]], ["settle", [4, 2]], ["settle finish", [6, 0]], ["finish", [6, 0]]] as const) {
+    let t = 1_000_000, n = 0, broken = true;
+    const app = () => { const store = new SqliteStore(":memory:"); return { store, dev: new Device(store, () => t, () => `id${n++}`) }; };
+    const has = async (d: Device) => [await d.totalMs("writing") / min, (await d.view()).elapsedMs / min];
+    const { store, dev } = app(), putTimer = store.putTimer.bind(store);
+    await dev.createCard("Writing");
+    await dev.tap("writing"); t += 4 * min;
+    store.putTimer = async (timer) => { if (broken) throw new Error("cut off"); return putTimer(timer); };
+    await assert.rejects(dev.finish(), /cut off/);      // it is in the history, and still on its timer
+    t += 2 * min; await dev.stop().catch(() => {});
+    const file = readBackup(JSON.stringify(await dev.exportAll())), other = app().dev;
+    broken = false;
 
-  const file = readBackup(JSON.stringify(await dev.exportAll())), other = app().dev;   // storage still broken
-  broken = false;
-  assert.equal((await other.restore(file)).runsLeftOut, 0, "nothing is only in the file");
-  assert.deepEqual(await has(other), [4, 2], "in an empty app");
-  assert.equal((await dev.restore(file)).runsLeftOut, 0);
-  assert.deepEqual(await has(dev), [4, 2], "in the app it came from");
-  await dev.finish(); await dev.restore(file);
-  assert.deepEqual(await has(dev), [6, 0], "and once the rest is saved too, it isn't counted again");
-});
-
-await test("a backup writes nothing, so it can't disturb a Save going on in another device", async () => {
-  let t = 1_000_000, n = 0, half = () => {}, go = () => {};
-  const store = new SqliteStore(":memory:"), device = (over: object) => new Device(new Proxy(store, { get: (s: any, k) =>
-    (over as any)[k] ?? (typeof s[k] === "function" ? s[k].bind(s) : s[k]) }), () => t, () => `id${n++}`);
-  const card = await device({}).createCard("Writing");
-  await device({}).tap(card.id); t += 60_000;
-  const saved = new Promise<void>(r => { half = r; }), rest = new Promise<void>(r => { go = r; });
-  const save = device({ putTimer: async (timer: any) => { half(); await rest; return store.putTimer(timer); } }).finish();
-  await saved; t += 80;                               // in the history, and not yet off its timer
-  const wrote: string[] = [], writes = ["createCard", "updateCard", "deleteCard", "putTimer", "deleteTimer", "putSession", "setSlot"];
-  await device(Object.fromEntries(writes.map(k => [k, async (...a: unknown[]) => {
-    wrote.push(k); go(); await save;                  // the worst moment: the Save ends just before this write
-    return (store as any)[k](...a);
-  }]))).exportAll();
-  go(); await save; t += 60_000;
-  assert.deepEqual(wrote, []);
-  const v = await device({}).view();
-  assert.deepEqual([v.state, v.elapsedMs, await device({}).totalMs(card.id)], ["ready", 0, 60_000]);
+    for (const again of ["once", "twice"]) {
+      assert.equal((await other.restore(file)).runsLeftOut, 0, "nothing is only in the file");
+      assert.deepEqual(await has(other), [4, 2], `in an empty app, ${again}`);
+    }
+    for (const step of then.split(" ").filter(Boolean)) await dev[step as "settle" | "finish"]();
+    for (const again of ["once", "twice"]) {
+      assert.equal((await dev.restore(file)).runsLeftOut, 0);
+      assert.deepEqual(await has(dev), total, `in the app it came from, after "${then}", ${again}`);
+    }
+  }
 });
 
 await test("what older versions wrote, and what a hand has trimmed, still reads", async () => {

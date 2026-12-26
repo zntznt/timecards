@@ -900,15 +900,16 @@ await test("restore: says how many unfinished runs stayed in the file", async ()
 });
 
 await test("restore: no warning about unfinished time when the time here is longer", async () => {
-  for (const [here, left] of [["finish", 0], ["stop", 0], ["reset", 1]] as const) {
+  for (const here of ["finish", "stop", "reset"] as const) {
     const { dev, tick } = harness(), card = await dev.createCard("Writing");
     await dev.tap(card.id); tick(10_000);
     const file = asFile(await dev.exportAll()), run = file.timers[0].liveSession!;
     file.sessions = [{ ...run, endedAt: run.startedAt + 4_000 }];   // made right after a Save that was cut off
     tick(54_000); await dev[here]();
     const r = await dev.restore(asFile(file));
-    assert.equal(r.runsLeftOut, left, here);
-    assert.equal(await dev.totalMs(card.id), left ? 4_000 : 64_000, here);
+    assert.equal(r.runsLeftOut, 0, here);
+    // discarded here: what the file had saved, and what ran on after that, held
+    assert.deepEqual([await dev.totalMs(card.id), (await dev.view()).elapsedMs], here === "reset" ? [4_000, 6_000] : [64_000, 0], here);
   }
 });
 
@@ -985,8 +986,8 @@ async function cutAtEachWrite(make: () => Promise<ReturnType<typeof harness> & {
     await look(w, cut);
   }
 }
-const bothSavedAndLive = async (dev: Device) => {   // not from a backup: making one puts it right
-  const sessions = await dev.listSessions(), timers = (await Promise.all((await dev.listCards()).map(c => dev.listTimers(c.id)))).flat();
+const bothSavedAndLive = async (dev: Device) => {
+  const { timers, sessions } = await dev.exportAll();
   return timers.filter(t => sessions.some(s => s.id === t.liveSession?.id)).length;
 };
 

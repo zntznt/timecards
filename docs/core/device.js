@@ -460,14 +460,19 @@ export class Device {
   async restore(backup                 )                                                                                                                        {
     await this.settle();
     const now = this.now(), at = backup.exportedAt ?? now;
-    const saved = await this.historyWith(backup.sessions ?? []);
+    const saved = await this.historyWith(backup.sessions ?? []), filed = new Set((backup.sessions ?? []).map(s => s.id));
     const { state, timer: mine } = await this.view();
     const running = state !== "running" ? "none" : saved.has(mine .liveSession .id) ? "ended" : "kept";
     const slot = running === "kept" ? await this.getSlot() : backup.slot;
 
     let runsLeftOut = 0;
     const timers = await Promise.all((backup.timers ?? []).map(async t => {
-      const here = await this.store.getTimer(t.id), run = t.liveSession && T.pause(t.liveSession, at);
+      const here = await this.store.getTimer(t.id), held = t.liveSession && T.pause(t.liveSession, at);
+      // both saved and live in the file: its Save was cut off, and only what ran on is unfinished
+      const done = held && filed.has(held.id) && saved.get(held.id), run = done ? this.ranOn(held, done, now) : held;
+      // that may be here already, put right by settle(): then it is known by when it started
+      const same = done && run && [...saved.values(), here?.liveSession].find(s => s?.timerId === t.id && s.startedAt === run.startedAt && s.id !== held.id);
+      if (same) run.id = same.id;
       const own = here?.liveSession && !saved.has(here.liveSession.id) ? here.liveSession : null;
       const leaveAlone = own && ((running === "kept" && t.id === mine .id) || !T.wentFurther(run, own, now));
       const stays = run && (saved.get(run.id) ?? (leaveAlone ? own : run));
@@ -512,10 +517,7 @@ export class Device {
     for (const card of await this.store.listCards()) for (const timer of await this.store.listTimers(card.id)) {
       const run = timer.liveSession, done = run && saved.get(run.id);
       if (!run || !done) continue;
-      const ms = T.elapsed(done, now);
-      const since = T.elapsed(run, now) > ms ? { ...run, id: this.newId(), startedAt: run.startedAt + ms,
-        ...(run.targetMs && { targetMs: run.targetMs - ms, fullMs: run.fullMs ?? run.targetMs }) } : null;
-      await this.store.putTimer({ ...timer, liveSession: since });
+      await this.store.putTimer({ ...timer, liveSession: this.ranOn(run, done, now) });
       changed = true;
     }
     const slot = await this.store.getSlot();
@@ -545,6 +547,13 @@ export class Device {
     if (timer?.liveSession && timer.liveSession.pausedAt === null && timer.liveSession.endedAt === null) {
       await this.store.putTimer({ ...timer, liveSession: T.pause(timer.liveSession, this.now()) });
     }
+  }
+
+  /** What ran on after `done` was saved from `run`, as a run of its own, or null. */
+          ranOn(run         , done         , now        )                 {
+    const ms = T.elapsed(done, now);
+    return T.elapsed(run, now) > ms ? { ...run, id: this.newId(), startedAt: run.startedAt + ms,
+      ...(run.targetMs && { targetMs: run.targetMs - ms, fullMs: run.fullMs ?? run.targetMs }) } : null;
   }
 
   /** History as it will be with `sessions` added. The file may have saved a run earlier than it

@@ -32,6 +32,35 @@ await test("a real export is read back exactly, and so is an empty one", async (
   assert.deepEqual(readBackup(JSON.stringify(empty)), empty);
 });
 
+await test("a backup made after a Save was cut off half-way brings back every minute, once", async () => {
+  const min = 60_000;
+  // what is done in the app between making the backup and restoring it there: nothing, a page load
+  // that puts it right, that and saving the rest, or pressing Save again
+  for (const [then, total] of [["", [4, 2]], ["settle", [4, 2]], ["settle finish", [6, 0]], ["finish", [6, 0]]] as const) {
+    let t = 1_000_000, n = 0, broken = true;
+    const app = () => { const store = new SqliteStore(":memory:"); return { store, dev: new Device(store, () => t, () => `id${n++}`) }; };
+    const has = async (d: Device) => [await d.totalMs("writing") / min, (await d.view()).elapsedMs / min];
+    const { store, dev } = app(), putTimer = store.putTimer.bind(store);
+    await dev.createCard("Writing");
+    await dev.tap("writing"); t += 4 * min;
+    store.putTimer = async (timer) => { if (broken) throw new Error("cut off"); return putTimer(timer); };
+    await assert.rejects(dev.finish(), /cut off/);      // it is in the history, and still on its timer
+    t += 2 * min; await dev.stop().catch(() => {});
+    const file = readBackup(JSON.stringify(await dev.exportAll())), other = app().dev;
+    broken = false;
+
+    for (const again of ["once", "twice"]) {
+      assert.equal((await other.restore(file)).runsLeftOut, 0, "nothing is only in the file");
+      assert.deepEqual(await has(other), [4, 2], `in an empty app, ${again}`);
+    }
+    for (const step of then.split(" ").filter(Boolean)) await dev[step as "settle" | "finish"]();
+    for (const again of ["once", "twice"]) {
+      assert.equal((await dev.restore(file)).runsLeftOut, 0);
+      assert.deepEqual(await has(dev), total, `in the app it came from, after "${then}", ${again}`);
+    }
+  }
+});
+
 await test("what older versions wrote, and what a hand has trimmed, still reads", async () => {
   const { file } = await used();
   const fine: Array<[string, (f: any) => void]> = [

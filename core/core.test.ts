@@ -900,15 +900,16 @@ await test("restore: says how many unfinished runs stayed in the file", async ()
 });
 
 await test("restore: no warning about unfinished time when the time here is longer", async () => {
-  for (const [here, left] of [["finish", 0], ["stop", 0], ["reset", 1]] as const) {
+  for (const here of ["finish", "stop", "reset"] as const) {
     const { dev, tick } = harness(), card = await dev.createCard("Writing");
     await dev.tap(card.id); tick(10_000);
     const file = asFile(await dev.exportAll()), run = file.timers[0].liveSession!;
     file.sessions = [{ ...run, endedAt: run.startedAt + 4_000 }];   // made right after a Save that was cut off
     tick(54_000); await dev[here]();
     const r = await dev.restore(asFile(file));
-    assert.equal(r.runsLeftOut, left, here);
-    assert.equal(await dev.totalMs(card.id), left ? 4_000 : 64_000, here);
+    assert.equal(r.runsLeftOut, 0, here);
+    // discarded here: what the file had saved, and what ran on after that, held
+    assert.deepEqual([await dev.totalMs(card.id), (await dev.view()).elapsedMs], here === "reset" ? [4_000, 6_000] : [64_000, 0], here);
   }
 });
 
@@ -1013,6 +1014,23 @@ await test("a restore cut off at any write counts nothing twice once settled, an
       else assert.deepEqual([saved, live], [64_000, 0], `${here}, write ${cut}, tried again`);
     });
   }
+});
+
+await test("a restore of a file with a half-saved run, cut off at any write, brings its time back once", async () => {
+  await cutAtEachWrite(async () => {
+    const from = harness(), card = await from.dev.createCard("Writing");
+    await from.dev.tap(card.id); from.tick(10_000);
+    const file = asFile(await from.dev.exportAll()), run = file.timers[0].liveSession!;
+    run.id = "theirs";                                             // both harnesses count their ids from 0
+    file.sessions = [{ ...run, endedAt: run.startedAt + 4_000 }];
+    const h = harness(); h.tick(60_000);
+    return { ...h, card, act: () => h.dev.restore(asFile(file)) };
+  }, async ({ dev, card, act }, cut) => {
+    await act();
+    assert.deepEqual([await dev.totalMs(card.id), (await dev.view()).elapsedMs], [4_000, 6_000], `write ${cut}`);
+    await dev.finish(); await act();
+    assert.deepEqual([await dev.totalMs(card.id), (await dev.view()).elapsedMs], [10_000, 0], `write ${cut}, all saved`);
+  });
 });
 
 await test("a restore never writes a finished run back as live, not even for a moment", async () => {

@@ -40,13 +40,3 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node web/idb-store.browser.mjs webkit
         if: ${{ !cancelled() }}
-      - name: TEMPORARY - the same checks on two broken versions
-        if: ${{ !cancelled() }}
-        run: |
-          broken() { # name, sed script, file
-            d="$PLAYWRIGHT_DIR/$1"; mkdir "$d"; cp -r docs "$d/"; sed -i "$2" "$d/docs/$3"
-            cmp -s "docs/$3" "$d/docs/$3" && { echo "NOTHING BROKEN for $1"; exit 1; }
-            for b in chrome firefox webkit; do echo "=== broken: $1"; APP_ROOT="$d" node web/idb-store.browser.mjs $b || true; done
-          }
-          broken idonly 's/JSON.stringify(now.liveSession) === JSON.stringify(was)/now.liveSession?.id === was.id/' idb-store.js
-          broken twosteps 's/const t = (await this.dbp).transaction("timers", "readwrite"), rows/{ const now = await this.getTimer(id); if (JSON.stringify(now?.liveSession) === JSON.stringify(was)) await this.putTimer({ ...now, liveSession: next }); return; } const t = (await this.dbp).transaction("timers", "readwrite"), rows/' idb-store.js

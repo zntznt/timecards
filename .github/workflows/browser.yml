@@ -18,7 +18,7 @@ concurrency:
 jobs:
   receipt:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     name: receipt scissors in Chrome, Firefox and WebKit
     env:
       PLAYWRIGHT_DIR: ${{ github.workspace }}/../pw
@@ -27,7 +27,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -41,16 +40,3 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node web/tear.browser.mjs webkit
         if: ${{ !cancelled() }}
-      - name: TEMPORARY - the same checks with one line of the fix undone at a time
-        if: ${{ !cancelled() }}
-        run: |
-          undo() { # name, sed script, engines
-            d="$PLAYWRIGHT_DIR/$1"; mkdir "$d"; cp -r docs "$d/"; sed -i "$2" "$d/docs/paper.js"
-            cmp -s docs/paper.js "$d/docs/paper.js" && { echo "NOTHING UNDONE for $1"; exit 1; }
-            for b in $3; do echo "=== without: $1"; APP_ROOT="$d" node web/tear.browser.mjs $b || true; done
-          }
-          undo blur '/addEventListener("blur", letGo)/d' chrome
-          undo lostcapture 's/, "lostpointercapture"//' "chrome firefox webkit"
-          undo cancel 's/, "pointercancel", "lostpointercapture"//' chrome
-          undo falling 's/if (printBusy || paperOut !== "report") { grab = null; return; }//' chrome
-          undo ownclick 's/if (!(b === elPull \&\& pulled \&\& e.detail)) //' chrome

@@ -5,7 +5,7 @@ import { dev } from "./state.js";
 import { $, el, isoDate, reducedMotion, shortDur } from "./ui.js";
 import { sndClick, sndCut, sndPrint, sndTick } from "./sound.js";
 import { fillSettings } from "./settings.js";
-import { tear, TEAR_AT } from "./physics.js";
+import { tear, tearAt } from "./physics.js";
 import { fmtDuration } from "./core/format.js";
 import { elapsed } from "./core/timer.js";
 import * as Stats from "./core/stats.js";
@@ -136,9 +136,7 @@ let grab                                                                        
 elPull.addEventListener("pointerdown", (e) => {
   if (!grab) pulled = false;
   if (grab || printBusy || paperOut !== "report" || e.button) return;
-  // a long receipt can end near the bottom of the screen
-  const at = Math.max(40, Math.min(TEAR_AT, innerHeight - e.clientY - 8));
-  grab = { id: e.pointerId, x: e.clientX, y: e.clientY, at, moved: false, torn: false };
+  grab = { id: e.pointerId, x: e.clientX, y: e.clientY, at: tearAt(innerHeight - e.clientY), moved: false, torn: false };
   elPull.setPointerCapture(e.pointerId);
 });
 elPull.addEventListener("pointermove", (e) => {

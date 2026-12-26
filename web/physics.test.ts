@@ -1,7 +1,7 @@
 // Runnable self-check for the motion maths: `node web/physics.test.ts`.
 
 import assert from "node:assert/strict";
-import { springStep, padContact, pull, drawn, tear, TEAR_AT, touching } from "./physics.ts";
+import { springStep, padContact, pull, drawn, tear, TEAR_AT, tearAt, touching } from "./physics.ts";
 import type { Spring } from "./physics.ts";
 
 let passed = 0;
@@ -78,6 +78,12 @@ test("paper gives a little, then tears; pushing it back up never does", () => {
   assert.ok(!tear(0, 49).torn && tear(0, 50, 50).torn && !tear(0, 40, 50).torn, "sooner where there is less room to pull");
   assert.ok(tear(60, 30).lean < 0 && tear(-60, 30).lean > 0, "the loose end leans to the hand");
   assert.ok(Math.abs(tear(5000, 5000).lean) <= 12);
+});
+
+test("a straight pull down can tear a receipt that ends at the bottom of the screen", () => {
+  assert.equal(tearAt(600), TEAR_AT);
+  for (let room = 21; room <= 600; room++) assert.ok(tear(0, room - 1, tearAt(room)).torn, `${room}px left`);
+  assert.ok(!tear(0, 14, tearAt(0)).torn, "a press that slips is not a tear");
 });
 
 console.log(`\n${passed} physics checks passed.`);

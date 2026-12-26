@@ -50,6 +50,9 @@ export function touching(armed         , card       , hand              , pad   
 
 /** How far a sheet is pulled before it tears, in px. Higher resists more. */
 export const TEAR_AT = 90;
+/** The pull that tears when the hand has `room` px left below it: a long receipt can end at the
+ *  bottom of the screen. Never under 20, so a press that slips (14) is still a press. */
+export const tearAt = (room        ) => Math.max(20, Math.min(TEAR_AT, room - 8));
 /** Paper held at the mouth with its loose end pulled by dx, dy: a slight stretch, a lean
  *  towards the hand (degrees, turning about the mouth), and whether it has torn. `at` is
  *  shorter when there is little room left to pull. Pushing it up does nothing. */

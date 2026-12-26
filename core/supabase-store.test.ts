@@ -34,7 +34,7 @@ class Query {
   order(col: string) { this.orderBy.push(col); return this; }
   gt(col: string, val: any) { this.after.push([col, val]); return this; }
   limit(n: number) { this.most = n; return this; }
-  private match(r: any) { return this.filters.every(([c, v]) => r[c] === v
+  private match(r: any) { return this.filters.every(([c, v]) => (typeof v !== "object" && r[c] === v)
     || (typeof v === "string" && r[c] !== null && typeof r[c] === "object" && isDeepStrictEqual(r[c], JSON.parse(v))))    // a jsonb column, as Postgres should compare it: not tried on a real one
      && this.after.every(([c, v]) => r[c] > v); }
 

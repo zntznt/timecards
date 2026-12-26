@@ -458,7 +458,7 @@ export class Device {
    *  unless history says that run is over ("ended"). Otherwise the backup's card goes in.
    *  `runsLeftOut` counts unfinished runs with time that stays only in the file. */
   async restore(backup: TimecardsExport): Promise<{ cards: number; timers: number; sessions: number; running: "kept" | "ended" | "none"; runsLeftOut: number }> {
-    await this.settle();
+    if (await this.settle()) await this.settle();   // once more: another device may have changed a run just then
     const now = this.now(), at = backup.exportedAt ?? now;
     const saved = await this.historyWith(backup.sessions ?? []);
     const { state, timer: mine } = await this.view();

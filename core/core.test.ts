@@ -1119,6 +1119,16 @@ await test("opening the page after a Save that was cut off puts it right, and ke
   }
 });
 
+await test("a restore that starts as another device pauses a half-saved run keeps all its time", async () => {
+  const h = harness(), card = await h.dev.createCard("Writing"), before = asFile(await h.dev.exportAll());
+  await h.dev.tap(card.id); h.tick(240_000);
+  await h.store.putSession(T.stop((await h.dev.view()).timer!.liveSession!, h.at())); h.tick(120_000);
+  const b = device(h), restore = b.dev.restore(before); await b.half;
+  await h.dev.stop(); b.go(); await restore;
+  const run = (await h.dev.listTimers(card.id))[0].liveSession;
+  assert.deepEqual([await h.dev.totalMs(card.id), run && T.elapsed(run, h.at())], [240_000, 120_000]);
+});
+
 await test("settle: Repeat on what is left of a countdown starts the full length again", async () => {
   const { dev, store, tick } = harness();
   const card = await dev.createCard("Writing", { defaultMode: "down", defaultTargetMs: 25_000 });

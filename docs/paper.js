@@ -5,6 +5,7 @@ import { dev } from "./state.js";
 import { $, el, isoDate, reducedMotion, shortDur } from "./ui.js";
 import { sndClick, sndCut, sndPrint, sndTick } from "./sound.js";
 import { fillSettings } from "./settings.js";
+import { tear, tearAt } from "./physics.js";
 import { fmtDuration } from "./core/format.js";
 import { elapsed } from "./core/timer.js";
 import * as Stats from "./core/stats.js";
@@ -71,27 +72,37 @@ async function printPaper(kind           ) {
   sndPrint();
   setTimeout(() => { elPrinter.classList.remove("printing"); paperOut = kind; sayPrinted(kind); ready(); }, 750);
 }
+/** Off the machine: ready for the next print, with nothing left of a pull. */
+function putAway(el             ) {
+  el.hidden = true;
+  el.classList.remove("cut", "spooling", "torn");
+  el.style.transform = "";
+  for (const v of ["--pull-x", "--pull-y", "--lean"]) el.style.removeProperty(v);
+  paperOut = null;
+}
 function cutPaper() {
   if (!paperOut) return;
   printBusy = true;
   say(`${NAMES[paperOut]} put away`);
   const el = paperEl(paperOut);
-  sndCut();
+  // the scissors go with the paper: leave the keyboard on the key that prints another
+  if (el.querySelector(":focus-visible")) $(`print-${paperOut}`).focus({ preventScroll: true });
+  if (!el.classList.contains("torn")) sndCut();   // torn by hand: heard already
   if (reducedMotion()) {
-    el.hidden = true; el.classList.remove("spooling");
-    paperOut = null; feedStubBack(ready);
+    putAway(el); feedStubBack(ready);
     return;
   }
   el.style.setProperty("--fall-tilt", randTilt());
   el.classList.remove("spooling");
   el.classList.add("cut");
   el.addEventListener("animationend", () => {
-    el.hidden = true;
-    el.classList.remove("cut", "spooling");
-    paperOut = null;
+    putAway(el);
     feedStubBack(ready);
   }, { once: true });
 }
+// The click that ends a pull is not a press. It comes at once or, from a finger, not at all, so
+// stop looking out for it: a screen reader's press may be a click with no pointerdown before it.
+let ignoreUntil = 0;
 // A key pressed while paper is still moving is remembered, not swallowed.
 let next                   = null;
 function ready() {
@@ -110,10 +121,64 @@ function pressPrintKey(kind           ) { sndClick(); act(kind); }
 $("print-report").onclick = () => pressPrintKey("report");
 $("print-detailed").onclick = () => pressPrintKey("detailed");
 $("print-settings").onclick = () => pressPrintKey("settings");
+// Enter held on the scissors goes on to the print key, which has the focus next: one press, one cut
+document.querySelector             (".print-keys") .addEventListener("keydown", (e) => { if (e.repeat && e.key === "Enter") e.preventDefault(); });
 // the printed ✂ CUT buttons on the papers themselves
 document.querySelectorAll                   ("[data-cut]").forEach(b => {
-  b.onclick = () => { if (!printBusy && paperOut) cutPaper(); };
+  b.onclick = (e) => {
+    if (printBusy || !paperOut || !paperEl(paperOut).contains(b)) return;   // each cuts its own sheet
+    if (!(b === elPull && performance.now() < ignoreUntil && e.detail)) cutPaper();   // detail 0: the keyboard
+  };
 });
+
+// ── pulling the receipt off by its scissors line ────────────────
+// It stretches and leans to the hand, tears at the mouth past TEAR_AT, then hangs from the
+// hand until it is let go. Let go sooner and it springs back. A plain press still cuts it.
+const elPull = elPaperReport.querySelector(".p-end")                     ;
+const SHAKY = 14;     // less than this is still a press, by a finger or an unsteady hand
+let grab                                                                                         = null;
+elPull.addEventListener("pointerdown", (e) => {
+  if (!grab) ignoreUntil = 0;
+  if (grab || printBusy || paperOut !== "report" || e.button) return;
+  grab = { id: e.pointerId, x: e.clientX, y: e.clientY, at: tearAt(innerHeight - e.clientY), moved: false, torn: false };
+  elPull.setPointerCapture(e.pointerId);
+});
+elPull.addEventListener("pointermove", (e) => {
+  if (grab?.id !== e.pointerId) return;
+  const dx = e.clientX - grab.x, dy = e.clientY - grab.y, sheet = elPaperReport;
+  if (!grab.moved) {
+    if (Math.hypot(dx, dy) < SHAKY) return;
+    if (printBusy || paperOut !== "report") { grab = null; return; }   // it went while the hand rested on it
+    grab.moved = printBusy = true;   // a key pressed meanwhile waits, as when printing
+    ignoreUntil = Infinity;
+    sheet.classList.remove("spooling");
+  }
+  const { torn, stretch, lean } = tear(dx, dy, grab.at);
+  if (torn && !grab.torn) {
+    grab.torn = true;
+    if (reducedMotion()) return letGo();
+    sndCut();
+    sheet.classList.add("torn");
+  }
+  if (reducedMotion()) return;
+  if (!grab.torn) { sheet.style.transform = `rotate(${lean / 2}deg) scaleY(${1 + stretch})`; return; }
+  sheet.style.setProperty("--pull-x", `${dx}px`); sheet.style.setProperty("--pull-y", `${dy}px`); sheet.style.setProperty("--lean", `${lean}deg`);
+  sheet.style.transform = "translate(var(--pull-x), var(--pull-y)) rotate(var(--lean))";
+});
+function letGo() {
+  const g = grab; grab = null;
+  if (!g?.moved) return;
+  if (g.torn) return cutPaper();
+  const sheet = elPaperReport, from = sheet.style.transform;
+  sheet.style.transform = "";
+  if (reducedMotion()) return ready();
+  sheet.animate([{ transform: from || "none" }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.3,1.7,.5,1)" }).finished.finally(ready);
+}
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]         ) elPull.addEventListener(type, (e) => {
+  if (ignoreUntil) ignoreUntil = performance.now() + 400;
+  if (grab?.id === e.pointerId) letGo();
+});
+window.addEventListener("blur", letGo);
 
 // ── the DETAILED report: overview / one page per card / session log ──
 let pdPage = 1;

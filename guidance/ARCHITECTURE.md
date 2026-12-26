@@ -96,7 +96,7 @@ Design: `design/2026-12-24-tap-ui-design.md`.
 | `turn.ts`         | `inTurn()`: the queue every write waits in. Tested by `turn.test.ts`. |
 | `tap.ts`          | `performTap()`: the only way to tap a card.                          |
 | `motion.ts`       | Drag, flight, the pad's pull and contact.                            |
-| `physics.ts`      | Pure spring and contact maths. Tested by `physics.test.ts`.          |
+| `physics.ts`      | Pure spring, contact and tearing maths. Tested by `physics.test.ts`. |
 | `foil.ts`, `shader.ts` | Draws card art with one shared WebGL context, copied into each card's own canvas. |
 | `light.ts`        | Pure maths: where the light falls on a card. Tested by `light.test.ts`. |
 | `tilt.ts`         | Lets the light follow the phone's motion sensor. Off until asked for. |

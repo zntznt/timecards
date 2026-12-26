@@ -529,8 +529,13 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 }
 .paper.spooling { animation: spool-in .7s cubic-bezier(.2,.85,.3,1); }
 @keyframes spool-in { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
-/* CUT: torn off (top edge gains the scallop too) and falls away — the gimmick's payoff */
-.paper.cut {
+/* CUT: torn off (top edge gains the scallop too) and falls away — the gimmick's payoff.
+   TORN: pulled off by its scissors line, and still in the hand. */
+html:has(.paper:is(.cut, .torn)) { overflow-x: hidden; }   /* a torn sheet can be carried past the edge */
+#paper-report { transform-origin: 50% 0; }
+#paper-report .p-end { cursor: grab; touch-action: none; touch-action: pan-down; }   /* a swipe up still scrolls, where pan-down is known (Chrome) */
+#paper-report.torn .p-end { cursor: grabbing; }
+.paper:is(.cut, .torn) {
   -webkit-mask:
     radial-gradient(var(--tooth) at 50% 0%, transparent 98%, #000) repeat-x 0 0/18px 18px,
     linear-gradient(#000,#000) no-repeat 0 13px/100% calc(100% - 26px),
@@ -539,12 +544,12 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
     radial-gradient(var(--tooth) at 50% 0%, transparent 98%, #000) repeat-x 0 0/18px 18px,
     linear-gradient(#000,#000) no-repeat 0 13px/100% calc(100% - 26px),
     radial-gradient(var(--tooth) at 50% 100%, transparent 98%, #000) repeat-x 0 100%/18px 18px;
-  animation: cut-fall .55s cubic-bezier(.5,0,.75,.4) forwards;
 }
-.paper.cut::before { opacity: 0; }   /* a free cut piece has no slot-lip shadow */
+.paper.cut { animation: cut-fall .55s cubic-bezier(.5,0,.75,.4) forwards; }
+.paper:is(.cut, .torn)::before { opacity: 0; }   /* a free cut piece has no slot-lip shadow */
 @keyframes cut-fall {
-  from { transform: translateY(0) rotate(0deg); }
-  to   { transform: translateY(115vh) rotate(var(--fall-tilt, 3deg)); }
+  from { transform: translate(var(--pull-x, 0px), var(--pull-y, 0px)) rotate(var(--lean, 0deg)); }
+  to   { transform: translate(var(--pull-x, 0px), calc(var(--pull-y, 0px) + 115vh)) rotate(var(--fall-tilt, 3deg)); }
 }
 /* the slot lip casts a feed shadow onto the paper top */
 .paper::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 24px; pointer-events: none;

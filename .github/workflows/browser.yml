@@ -1,0 +1,42 @@
+# The receipt's scissors in three browser engines, one after the other in one job, only when
+# the web app changes. Chrome is already on GitHub's machine; Firefox, Safari's engine and the
+# driver go in a temporary folder, at a fixed version, so the project itself still has no
+# dependencies. No secrets, and nothing here publishes.
+name: browser
+
+on:
+  pull_request:
+    paths: ['web/**', 'docs/**', '.github/workflows/browser.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  receipt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    name: receipt scissors in Chrome, Firefox and WebKit
+    env:
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../pw
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/../pw/browsers
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: get the driver, Firefox and WebKit
+        run: |
+          mkdir "$PLAYWRIGHT_DIR"
+          npm install --prefix "$PLAYWRIGHT_DIR" --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
+          node "$PLAYWRIGHT_DIR/node_modules/playwright-core/cli.js" install --with-deps firefox webkit
+      - run: node web/tear.browser.mjs chrome
+      - run: node web/tear.browser.mjs firefox
+        if: ${{ !cancelled() }}
+      - run: node web/tear.browser.mjs webkit
+        if: ${{ !cancelled() }}

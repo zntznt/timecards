@@ -44,16 +44,30 @@ await test("a backup made after a Save was cut off half-way brings back every mi
   t += 2 * min;
   const has = async (d: Device) => [await d.totalMs(card.id) / min, (await d.view()).elapsedMs / min];
 
-  const asIs = await dev.exportAll();                 // storage that can't be written can still be backed up
-  assert.equal(asIs.sessions.length, 1);
-  assert.equal(asIs.timers[0].liveSession?.id, asIs.sessions[0].id);
-
+  const file = readBackup(JSON.stringify(await dev.exportAll())), other = app().dev;   // storage still broken
   broken = false;
-  const file = readBackup(JSON.stringify(await dev.exportAll())), other = app().dev;
   assert.equal((await other.restore(file)).runsLeftOut, 0, "nothing is only in the file");
   assert.deepEqual(await has(other), [4, 2], "in an empty app");
   assert.equal((await dev.restore(file)).runsLeftOut, 0);
   assert.deepEqual(await has(dev), [4, 2], "in the app it came from");
+  await dev.finish(); await dev.restore(file);
+  assert.deepEqual(await has(dev), [6, 0], "and once the rest is saved too, it isn't counted again");
+});
+
+await test("a backup writes nothing, so it can't disturb a Save going on in another device", async () => {
+  let t = 1_000_000, n = 0, half = () => {}, go = () => {};
+  const store = new SqliteStore(":memory:"), device = (over: object) => new Device(new Proxy(store, { get: (s: any, k) =>
+    (over as any)[k] ?? (typeof s[k] === "function" ? s[k].bind(s) : s[k]) }), () => t, () => `id${n++}`);
+  const card = await device({}).createCard("Writing");
+  await device({}).tap(card.id); t += 60_000;
+  const saved = new Promise<void>(r => { half = r; }), rest = new Promise<void>(r => { go = r; });
+  const save = device({ putTimer: async (timer: any) => { half(); await rest; return store.putTimer(timer); } }).finish();
+  await saved; t += 80;                               // in the history, and not yet off its timer
+  const no = (what: string) => async () => { throw new Error(`a backup called ${what}`); };
+  await device(Object.fromEntries(["createCard", "updateCard", "deleteCard", "putTimer", "deleteTimer", "putSession", "setSlot"].map(k => [k, no(k)]))).exportAll();
+  go(); await save; t += 60_000;
+  const v = await device({}).view();
+  assert.deepEqual([v.state, v.elapsedMs, await device({}).totalMs(card.id)], ["ready", 0, 60_000]);
 });
 
 await test("what older versions wrote, and what a hand has trimmed, still reads", async () => {

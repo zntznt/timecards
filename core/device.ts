@@ -36,6 +36,14 @@ export function defaultTimerName(mode: TimerMode, targetMs: number | null): stri
   return min ? `${min} min` : "Countdown";
 }
 
+/** What ran on after `done` was saved from `run`: a run of its own, or null. Its id is always the
+ *  same, so that a backup and the app know it for one run and never count it twice. */
+function ranOn(run: Session, done: Session, now: number): Session | null {
+  const ms = T.elapsed(done, now);
+  return T.elapsed(run, now) > ms ? { ...run, id: `${run.id}-on`, startedAt: run.startedAt + ms,
+    ...(run.targetMs && { targetMs: run.targetMs - ms, fullMs: run.fullMs ?? run.targetMs }) } : null;
+}
+
 export class Device {
   private store: Storage;
   private now: () => number;
@@ -440,16 +448,19 @@ export class Device {
   // ── Portability: export / import the whole dataset ──────────────
   // Used for backups and for moving between storage backends (local ↔ Supabase).
 
-  /** Snapshot the entire dataset as a plain JSON-able object. A Save that was cut off
-   *  half-way is finished first, as its run would be in the file twice under one id, and what
-   *  ran on after it lost on the way back in. If that can't be written, it is backed up as it is. */
+  /** Snapshot the entire dataset as a plain JSON-able object. What a Save cut off half-way left
+   *  is put right in the copy, as settle() would. It only reads: another device may be in the
+   *  middle of that Save, and writing here could set its timer going again. */
   async exportAll(): Promise<TimecardsExport> {
-    await this.settle().catch(() => {});
     const cards = await this.store.listCards();
-    const timers = (await Promise.all(cards.map(c => this.store.listTimers(c.id)))).flat();
-    const sessions = await this.store.listSessions();
-    const slot = await this.store.getSlot();
-    return { version: 1, exportedAt: this.now(), cards, timers, sessions, slot };
+    const stored = (await Promise.all(cards.map(c => this.store.listTimers(c.id)))).flat();
+    const sessions = await this.store.listSessions(), saved = new Map(sessions.map(s => [s.id, s]));
+    const slot = await this.store.getSlot(), now = this.now();
+    const timers = stored.map(t => {
+      const run = t.liveSession, done = run && saved.get(run.id);
+      return done ? { ...t, liveSession: ranOn(run, done, now) } : t;
+    });
+    return { version: 1, exportedAt: now, cards, timers, sessions, slot };
   }
 
   /** Bring back a backup file. A run that was going when it was made returns paused at that
@@ -515,10 +526,7 @@ export class Device {
     for (const card of await this.store.listCards()) for (const timer of await this.store.listTimers(card.id)) {
       const run = timer.liveSession, done = run && saved.get(run.id);
       if (!run || !done) continue;
-      const ms = T.elapsed(done, now);
-      const since = T.elapsed(run, now) > ms ? { ...run, id: this.newId(), startedAt: run.startedAt + ms,
-        ...(run.targetMs && { targetMs: run.targetMs - ms, fullMs: run.fullMs ?? run.targetMs }) } : null;
-      await this.store.putTimer({ ...timer, liveSession: since });
+      await this.store.putTimer({ ...timer, liveSession: ranOn(run, done, now) });
       changed = true;
     }
     const slot = await this.store.getSlot();

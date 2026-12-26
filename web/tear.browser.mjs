@@ -177,6 +177,7 @@ await check("Enter held down on the scissors cuts once and prints nothing", DESK
   for (let i = 0; i < 4; i++) await page.keyboard.down("Enter");   // from the second on, a repeat
   await page.keyboard.up("Enter");
   await t.heard(CUT);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "print-report", "so the repeats reached the print key");
 });
 await check("after a pull let go early, a click with no pointer before it still cuts", DESK, async (t, page) => {
   await t.print("report", PRINTED);

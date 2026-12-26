@@ -440,8 +440,11 @@ export class Device {
   // ── Portability: export / import the whole dataset ──────────────
   // Used for backups and for moving between storage backends (local ↔ Supabase).
 
-  /** Snapshot the entire dataset as a plain JSON-able object. */
+  /** Snapshot the entire dataset as a plain JSON-able object. A Save that was cut off
+   *  half-way is finished first, as its run would be in the file twice under one id, and what
+   *  ran on after it lost on the way back in. If that can't be written, it is backed up as it is. */
   async exportAll(): Promise<TimecardsExport> {
+    await this.settle().catch(() => {});
     const cards = await this.store.listCards();
     const timers = (await Promise.all(cards.map(c => this.store.listTimers(c.id)))).flat();
     const sessions = await this.store.listSessions();

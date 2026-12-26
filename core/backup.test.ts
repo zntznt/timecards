@@ -32,6 +32,30 @@ await test("a real export is read back exactly, and so is an empty one", async (
   assert.deepEqual(readBackup(JSON.stringify(empty)), empty);
 });
 
+await test("a backup made after a Save was cut off half-way brings back every minute, once", async () => {
+  const min = 60_000;
+  let t = 1_000_000, n = 0, broken = true;
+  const app = () => { const store = new SqliteStore(":memory:"); return { store, dev: new Device(store, () => t, () => `id${n++}`) }; };
+  const { store, dev } = app(), putTimer = store.putTimer.bind(store);
+  const card = await dev.createCard("Writing");
+  await dev.tap(card.id); t += 4 * min;
+  store.putTimer = async (timer) => { if (broken) throw new Error("cut off"); return putTimer(timer); };
+  await assert.rejects(dev.finish(), /cut off/);      // it is in the history, and still on its timer
+  t += 2 * min;
+  const has = async (d: Device) => [await d.totalMs(card.id) / min, (await d.view()).elapsedMs / min];
+
+  const asIs = await dev.exportAll();                 // storage that can't be written can still be backed up
+  assert.equal(asIs.sessions.length, 1);
+  assert.equal(asIs.timers[0].liveSession?.id, asIs.sessions[0].id);
+
+  broken = false;
+  const file = readBackup(JSON.stringify(await dev.exportAll())), other = app().dev;
+  assert.equal((await other.restore(file)).runsLeftOut, 0, "nothing is only in the file");
+  assert.deepEqual(await has(other), [4, 2], "in an empty app");
+  assert.equal((await dev.restore(file)).runsLeftOut, 0);
+  assert.deepEqual(await has(dev), [4, 2], "in the app it came from");
+});
+
 await test("what older versions wrote, and what a hand has trimmed, still reads", async () => {
   const { file } = await used();
   const fine: Array<[string, (f: any) => void]> = [

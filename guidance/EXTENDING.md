@@ -48,6 +48,11 @@ Key implementation facts (verified against supabase-js v2):
   throws on `error` so failures surface loudly.
 - `.maybeSingle()` returns `data:null` for no-row (used for getCard/getTimer/getSlot);
   `.upsert()` is insert-or-replace by PK (putTimer/putSession/setSlot).
+- `replaceRun()` must check and write in one step (one filtered `.update()`, one SQL
+  `UPDATE`, one IndexedDB transaction). Opening the app tidies up a Save that was cut
+  off, and must not undo one that another device is still in the middle of. **Release
+  gate:** the Supabase filter has only met the fake client. Before a release, see it match
+  and not match on a throwaway project with made-up rows.
 - Same query code runs in Node and the browser. The ONLY difference is the
   `createClient` import: Node uses the `@supabase/supabase-js` npm package (via
   `makeSupabaseStoreNode`); the browser imports from `https://esm.sh/@supabase/supabase-js@2`

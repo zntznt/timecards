@@ -5,6 +5,7 @@
 // through it to prove it satisfies the Storage contract.
 
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import type { Card, Timer, Session } from "./types.ts";
 import { SupabaseStore } from "./supabase-store.ts";
 import { Device } from "./device.ts";
@@ -33,7 +34,9 @@ class Query {
   order(col: string) { this.orderBy.push(col); return this; }
   gt(col: string, val: any) { this.after.push([col, val]); return this; }
   limit(n: number) { this.most = n; return this; }
-  private match(r: any) { return this.filters.every(([c, v]) => r[c] === v) && this.after.every(([c, v]) => r[c] > v); }
+  private match(r: any) { return this.filters.every(([c, v]) => (typeof v !== "object" && r[c] === v)
+    || (typeof v === "string" && r[c] !== null && typeof r[c] === "object" && isDeepStrictEqual(r[c], JSON.parse(v))))    // a jsonb column, as Postgres should compare it: not tried on a real one
+     && this.after.every(([c, v]) => r[c] > v); }
 
   private run() {
     const t = this.table;
@@ -160,6 +163,22 @@ function history(size: number) {
   page = 0;
   return { client, store, table: client.tables.sessions };
 }
+
+await test("a run is only replaced if it is still the one on its timer, and nothing else is written", async () => {
+  const run = { id: "r", cardId: "c", timerId: "t", mode: "up" as const, targetMs: null, startedAt: 5, endedAt: null, pausedMs: 0, pausedAt: null };
+  const timer = { id: "t", cardId: "c", name: "Stopwatch", mode: "up" as const, targetMs: null, alarmStyle: "chime" as const, liveSession: run, order: 0, createdAt: 1 };
+  const next = { ...run, id: "next", startedAt: 9 };
+  const client = new FakeClient(), s = new SupabaseStore(client);
+  for (const [now, want] of [[run, next], [{ ...run, pausedAt: 7 }, { ...run, pausedAt: 7 }], [{ ...run, id: "new" }, { ...run, id: "new" }], [null, null]] as const) {
+    await s.putTimer({ ...timer, name: "Renamed", liveSession: now });
+    await s.replaceRun("t", run, next);
+    assert.deepEqual(await s.getTimer("t"), { ...timer, name: "Renamed", liveSession: want });
+  }
+  await s.putTimer(timer); await s.replaceRun("t", run, null);
+  assert.equal((await s.getTimer("t"))!.liveSession, null);
+  await s.deleteTimer("t"); await s.replaceRun("t", run, next);
+  assert.equal(await s.getTimer("t"), null, "a deleted timer stays deleted");
+});
 
 await test("sessions that started together keep one order, however they arrive", async () => {
   const { store, table } = history(2500), first = (await store.listSessions()).map(s => s.id);

@@ -162,6 +162,23 @@ await test("a command that fails part-way leaves nothing behind", async (path) =
   b.close();
 });
 
+await test("a run is only replaced if it is still the one on its timer, and nothing else is written", async (path) => {
+  const run = { id: "r", cardId: "c", timerId: "t", mode: "up" as const, targetMs: null, startedAt: 5, endedAt: null, pausedMs: 0, pausedAt: null };
+  const timer = { id: "t", cardId: "c", name: "Stopwatch", mode: "up" as const, targetMs: null, alarmStyle: "chime" as const, liveSession: run, order: 0, createdAt: 1 };
+  const next = { ...run, id: "next", startedAt: 9 };
+  const s = new SqliteStore(path);
+  for (const [now, want] of [[run, next], [{ ...run, pausedAt: 7 }, { ...run, pausedAt: 7 }], [{ ...run, id: "new" }, { ...run, id: "new" }], [null, null]] as const) {
+    await s.putTimer({ ...timer, name: "Renamed", liveSession: now });
+    await s.replaceRun("t", run, next);
+    assert.deepEqual(await s.getTimer("t"), { ...timer, name: "Renamed", liveSession: want });
+  }
+  await s.putTimer(timer); await s.replaceRun("t", run, null);
+  assert.equal((await s.getTimer("t"))!.liveSession, null);
+  await s.deleteTimer("t"); await s.replaceRun("t", run, next);
+  assert.equal(await s.getTimer("t"), null, "a deleted timer stays deleted");
+  s.close();
+});
+
 await test("a tap waits for another process's write instead of being lost", async (path) => {
   new SqliteStore(path).close();
   const url = new URL("./sqlite-store.ts", import.meta.url).href;

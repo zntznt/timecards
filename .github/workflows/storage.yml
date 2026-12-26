@@ -1,0 +1,42 @@
+# The browser's own storage in three engines, one after the other in one job, only when it or
+# the code that uses it changes. Chrome is already on GitHub's machine; Firefox, Safari's engine
+# and the driver go in a temporary folder, at a fixed version, so the project itself still has
+# no dependencies. Made-up rows only. No secrets, no Supabase, and nothing here publishes.
+name: storage
+
+on:
+  pull_request:
+    paths: ['web/idb-store*', 'web/app.ts', 'web/state.ts', 'web/turn.ts', 'core/device.ts', 'core/timer.ts', 'core/types.ts', '.github/workflows/storage.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: storage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    name: browser storage in Chrome, Firefox and WebKit
+    env:
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../pw
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/../pw/browsers
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: get the driver, Firefox and WebKit
+        run: |
+          mkdir "$PLAYWRIGHT_DIR"
+          npm install --prefix "$PLAYWRIGHT_DIR" --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
+          node "$PLAYWRIGHT_DIR/node_modules/playwright-core/cli.js" install --with-deps firefox webkit
+      - run: node web/idb-store.browser.mjs chrome
+      - run: node web/idb-store.browser.mjs firefox
+        if: ${{ !cancelled() }}
+      - run: node web/idb-store.browser.mjs webkit
+        if: ${{ !cancelled() }}

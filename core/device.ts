@@ -458,7 +458,7 @@ export class Device {
    *  unless history says that run is over ("ended"). Otherwise the backup's card goes in.
    *  `runsLeftOut` counts unfinished runs with time that stays only in the file. */
   async restore(backup: TimecardsExport): Promise<{ cards: number; timers: number; sessions: number; running: "kept" | "ended" | "none"; runsLeftOut: number }> {
-    await this.settle();
+    if (await this.settle()) await this.settle();   // once more: another device may have changed a run just then
     const now = this.now(), at = backup.exportedAt ?? now;
     const saved = await this.historyWith(backup.sessions ?? []);
     const { state, timer: mine } = await this.view();
@@ -515,7 +515,9 @@ export class Device {
       const ms = T.elapsed(done, now);
       const since = T.elapsed(run, now) > ms ? { ...run, id: this.newId(), startedAt: run.startedAt + ms,
         ...(run.targetMs && { targetMs: run.targetMs - ms, fullMs: run.fullMs ?? run.targetMs }) } : null;
-      await this.store.putTimer({ ...timer, liveSession: since });
+      // This may be no cut-off Save but one another synced device is in the middle of. By now it
+      // may have finished, paused, or begun the next run: then that stands. The next look sees it.
+      await this.store.replaceRun(timer.id, run, since);
       changed = true;
     }
     const slot = await this.store.getSlot();

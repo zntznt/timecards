@@ -172,7 +172,7 @@ await test("a page that fails is an error, and no backup is made from the rest",
     const { store } = history(2500);
     onPage = n => n === bad ? "offline" : undefined;
     await assert.rejects(() => store.listSessions(), /supabase: offline/, `page ${bad}`);
-    page = 0;
+    page = 0; onPage = n => n >= bad ? "offline" : undefined;      // it reads the history twice
     await assert.rejects(() => new Device(store).exportAll(), /supabase: offline/, `backup, page ${bad}`);
   }
   onPage = () => {};

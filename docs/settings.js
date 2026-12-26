@@ -55,6 +55,7 @@ $("sb-export").onclick = async () => {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
     $("sb-status").textContent = `EXPORTED ${dump.cards.length} CARDS ・ ${dump.sessions.length} SESSIONS.`;
+    await renderAll().catch(() => {});   // it may have finished a Save that was cut off
   } catch (e) {
     $("sb-status").textContent = "EXPORT FAILED — " + (e instanceof Error ? e.message : String(e));
   }

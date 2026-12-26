@@ -985,8 +985,8 @@ async function cutAtEachWrite(make: () => Promise<ReturnType<typeof harness> & {
     await look(w, cut);
   }
 }
-const bothSavedAndLive = async (dev: Device) => {
-  const { timers, sessions } = await dev.exportAll();
+const bothSavedAndLive = async (dev: Device) => {   // not from a backup: making one puts it right
+  const sessions = await dev.listSessions(), timers = (await Promise.all((await dev.listCards()).map(c => dev.listTimers(c.id)))).flat();
   return timers.filter(t => sessions.some(s => s.id === t.liveSession?.id)).length;
 };
 

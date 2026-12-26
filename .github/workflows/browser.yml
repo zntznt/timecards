@@ -41,10 +41,16 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node web/tear.browser.mjs webkit
         if: ${{ !cancelled() }}
-      - name: TEMPORARY - the same checks on the old, broken code
+      - name: TEMPORARY - the same checks with one line of the fix undone at a time
         if: ${{ !cancelled() }}
         run: |
-          for c in d373090 83e3b28; do
-            mkdir "$PLAYWRIGHT_DIR/$c" && git archive $c docs | tar -x -C "$PLAYWRIGHT_DIR/$c"
-            for b in chrome firefox webkit; do echo "=== old code $c"; APP_ROOT="$PLAYWRIGHT_DIR/$c" node web/tear.browser.mjs $b || true; done
-          done
+          undo() { # name, sed script, engines
+            d="$PLAYWRIGHT_DIR/$1"; mkdir "$d"; cp -r docs "$d/"; sed -i "$2" "$d/docs/paper.js"
+            cmp -s docs/paper.js "$d/docs/paper.js" && { echo "NOTHING UNDONE for $1"; exit 1; }
+            for b in $3; do echo "=== without: $1"; APP_ROOT="$d" node web/tear.browser.mjs $b || true; done
+          }
+          undo blur '/addEventListener("blur", letGo)/d' chrome
+          undo lostcapture 's/, "lostpointercapture"//' "chrome firefox webkit"
+          undo cancel 's/, "pointercancel", "lostpointercapture"//' chrome
+          undo falling 's/if (printBusy || paperOut !== "report") { grab = null; return; }//' chrome
+          undo ownclick 's/if (!(b === elPull \&\& pulled \&\& e.detail)) //' chrome

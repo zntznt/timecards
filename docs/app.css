@@ -533,7 +533,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
    TORN: pulled off by its scissors line, and still in the hand. */
 html:has(.paper:is(.cut, .torn)) { overflow-x: hidden; }   /* a torn sheet can be carried past the edge */
 #paper-report { transform-origin: 50% 0; }
-#paper-report .p-end { cursor: grab; touch-action: none; touch-action: pan-down; }   /* a swipe up still scrolls */
+#paper-report .p-end { cursor: grab; touch-action: none; touch-action: pan-down; }   /* a swipe up still scrolls, where pan-down is known (Chrome) */
 #paper-report.torn .p-end { cursor: grabbing; }
 .paper:is(.cut, .torn) {
   -webkit-mask:

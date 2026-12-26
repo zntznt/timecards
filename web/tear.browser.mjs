@@ -134,14 +134,15 @@ await check("after a pull let go early, the Setup and Statement scissors answer 
 });
 await check("a hold ends when its receipt goes, and the next receipt pulls as usual", DESK, async (t, page) => {
   await t.print("report", PRINTED);
+  const [x, y] = await t.middle();
   await t.mousePull(0);
   await page.focus("#print-report");
   await page.keyboard.press("Enter");
+  await page.mouse.move(x + 30, y + 30);   // it is falling already
   await t.heard(CUT);
   await page.mouse.up();
   await t.print("report", PRINTED);
-  const [x, y] = await t.middle();
-  await page.mouse.move(x, y); await page.mouse.move(x, y + 5); await page.mouse.move(x, y - 5);
+  await page.mouse.move(x, y); await page.mouse.move(x + 30, y);   // further than a press may slip
   assert.ok(!await t.bent(), "no button is down, so nothing is pulled");
   await t.mousePull(130);
   await page.mouse.up();
@@ -187,7 +188,7 @@ await check("a tap cuts once", PHONE, async (t, page, f) => {
   await f.tap(...await t.middle());
   await t.heard(CUT);
 });
-if (chrome) await check("a finger: an interrupted pull springs back and leaves nothing stuck", PHONE, async (t, page, f) => {
+if (chrome) await check("touch input: an interrupted pull springs back and leaves nothing stuck", PHONE, async (t, page, f) => {
   await t.print("report", PRINTED);
   await f.down(...await t.middle(), 50);
   assert.ok(await t.bent(), "it gives");
@@ -201,9 +202,10 @@ await check("losing the window mid-pull keeps the receipt", DESK, async (t, page
   await t.print("report", PRINTED);
   await t.mousePull(50);
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await t.heard();
+  assert.ok(!await t.bent(), "it springs back with the button still down");
   await page.mouse.up();
   await t.heard();
-  assert.ok(!await t.bent(), "it springs back");
   await t.scissors("report").click();
   await t.heard(CUT);
 });
@@ -216,25 +218,29 @@ async function atTheBottom(t, page) {
     return { room: innerHeight, scrolled: scrollY };
   });
 }
-await check(`a receipt that ends at the bottom of the screen tears straight down (${chrome ? "finger" : "mouse"})`, PHONE, async (t, page, f) => {
+await check(`a receipt that ends at the bottom of the screen tears straight down (${chrome ? "touch input" : "mouse"})`, PHONE, async (t, page, f) => {
   const { room } = await atTheBottom(t, page);
   const [x, y] = await t.middle(), left = room - y;
   assert.ok(left > 21 && left <= 40, `where 40px do not fit: ${left}px left`);
-  await f.down(x, y, left - 1); await f.up();
+  await f.down(x, y, left - 1);
+  assert.ok(await page.evaluate(() => document.getElementById("paper-report").classList.contains("torn")), "torn while still held");
+  await f.up();
   await t.heard(CUT);
 });
-if (chrome) await check("a finger: a swipe up from the scissors scrolls, and a tap still cuts", PHONE, async (t, page, f) => {
+if (chrome) await check("touch input: a swipe up from the scissors scrolls, and a tap still cuts", PHONE, async (t, page, f) => {
   const { scrolled } = await atTheBottom(t, page);
   await f.down(...await t.middle(), -150); await f.up();
   await t.heard();
   const now = await page.evaluate(() => scrollY);
   assert.ok(now > scrolled + 20, `scrolled from ${scrolled} to ${now}`);
+  await page.waitForFunction(() => { const was = window.lastY; window.lastY = scrollY; return was === scrollY; }, null, { polling: 200 });   // it glides on
   await f.tap(...await t.middle());
   await t.heard(CUT);
 });
 
 if (!chrome) {
   const page = await browser.newPage();
+  await page.route(url => url.origin !== origin, route => route.abort());
   await page.goto(`${origin}/docs/index.html`, { waitUntil: "domcontentloaded" });
   const rule = await page.locator("#paper-report .p-end").evaluate(e => getComputedStyle(e).touchAction);
   console.log(`  note  touch-action on the scissors is "${rule}" here: ${rule === "none" ? "a swipe that starts on them does not scroll" : "a swipe up can scroll"} (read from the style, not tried with a finger)`);

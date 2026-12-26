@@ -1,7 +1,7 @@
-# The receipt's scissors in a real browser: one short job, only when the web app changes.
-# It uses the Chrome already on GitHub's machine. The driver goes in a temporary folder,
-# at a fixed version, so the project itself still has no dependencies. No secrets, and
-# nothing here publishes.
+# The receipt's scissors in three browser engines, one after the other in one job, only when
+# the web app changes. Chrome is already on GitHub's machine; Firefox, Safari's engine and the
+# driver go in a temporary folder, at a fixed version, so the project itself still has no
+# dependencies. No secrets, and nothing here publishes.
 name: browser
 
 on:
@@ -18,18 +18,33 @@ concurrency:
 jobs:
   receipt:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    name: receipt scissors in Chrome
+    timeout-minutes: 15
+    name: receipt scissors in Chrome, Firefox and WebKit
+    env:
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../pw
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/../pw/browsers
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: mkdir "$PLAYWRIGHT_DIR" && npm install --prefix "$PLAYWRIGHT_DIR" --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
-        env:
-          PLAYWRIGHT_DIR: ${{ runner.temp }}/pw
-      - run: node web/tear.browser.mjs
-        env:
-          PLAYWRIGHT_DIR: ${{ runner.temp }}/pw
+      - name: get the driver, Firefox and WebKit
+        run: |
+          mkdir "$PLAYWRIGHT_DIR"
+          npm install --prefix "$PLAYWRIGHT_DIR" --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
+          node "$PLAYWRIGHT_DIR/node_modules/playwright-core/cli.js" install --with-deps firefox webkit
+      - run: node web/tear.browser.mjs chrome
+      - run: node web/tear.browser.mjs firefox
+        if: ${{ !cancelled() }}
+      - run: node web/tear.browser.mjs webkit
+        if: ${{ !cancelled() }}
+      - name: TEMPORARY - the same checks on the old, broken code
+        if: ${{ !cancelled() }}
+        run: |
+          for c in d373090 83e3b28; do
+            mkdir "$PLAYWRIGHT_DIR/$c" && git archive $c docs | tar -x -C "$PLAYWRIGHT_DIR/$c"
+            for b in chrome firefox webkit; do echo "=== old code $c"; APP_ROOT="$PLAYWRIGHT_DIR/$c" node web/tear.browser.mjs $b || true; done
+          done

@@ -1016,6 +1016,23 @@ await test("a restore cut off at any write counts nothing twice once settled, an
   }
 });
 
+await test("a restore of a file with a half-saved run, cut off at any write, brings its time back once", async () => {
+  await cutAtEachWrite(async () => {
+    const from = harness(), card = await from.dev.createCard("Writing");
+    await from.dev.tap(card.id); from.tick(10_000);
+    const file = asFile(await from.dev.exportAll()), run = file.timers[0].liveSession!;
+    run.id = "theirs";                                             // both harnesses count their ids from 0
+    file.sessions = [{ ...run, endedAt: run.startedAt + 4_000 }];
+    const h = harness(); h.tick(60_000);
+    return { ...h, card, act: () => h.dev.restore(asFile(file)) };
+  }, async ({ dev, card, act }, cut) => {
+    await act();
+    assert.deepEqual([await dev.totalMs(card.id), (await dev.view()).elapsedMs], [4_000, 6_000], `write ${cut}`);
+    await dev.finish(); await act();
+    assert.deepEqual([await dev.totalMs(card.id), (await dev.view()).elapsedMs], [10_000, 0], `write ${cut}, all saved`);
+  });
+});
+
 await test("a restore never writes a finished run back as live, not even for a moment", async () => {
   await cutAtEachWrite(async () => {
     const h = harness(), card = await h.dev.createCard("Writing");

@@ -1,7 +1,7 @@
 // The receipt's scissors in desktop browser engines: `node web/tear.browser.mjs chrome`, or
 // firefox, or webkit (Safari's engine). CI runs it (.github/workflows/browser.yml); it is not
 // part of `npm test`, which needs no install. Every check opens the built app empty, in a new
-// profile, cut off from the internet. No phone and no screen reader is involved: the finger
+// profile, and its requests to any other machine are refused. No phone and no screen reader is involved: the finger
 // is Chrome's own touch input on a phone-sized page, and the other two engines can only be
 // tapped, so there the mouse does the pulling.
 
@@ -139,6 +139,7 @@ await check("a hold ends when its receipt goes, and the next receipt pulls as us
   await page.focus("#print-report");
   await page.keyboard.press("Enter");
   await page.mouse.move(x + 30, y + 30);   // it is falling already
+  assert.ok(!await t.bent(), "a falling receipt can't be pulled");
   await t.heard(CUT);
   await page.mouse.up();
   await t.print("report", PRINTED);
@@ -168,6 +169,23 @@ await check("a keyboard cut leaves the focus on the key that prints another", DE
   await page.keyboard.press("Enter");
   await t.heard(CUT);
   assert.equal(await page.evaluate(() => document.activeElement.id), "print-report");
+});
+await check("Enter held down on the scissors cuts once and prints nothing", DESK, async (t, page) => {
+  await t.print("report", PRINTED);
+  await page.keyboard.press("Tab");   // the keyboard is in use, so the focus is followed
+  await t.scissors("report").focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Enter");   // from the second on, a repeat
+  await page.keyboard.up("Enter");
+  await t.heard(CUT);
+});
+await check("after a pull let go early, a click with no pointer before it still cuts", DESK, async (t, page) => {
+  await t.print("report", PRINTED);
+  await t.mousePull(50);
+  await page.mouse.up();
+  await t.heard();
+  await page.waitForTimeout(400);
+  await t.scissors("report").evaluate(e => e.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })));
+  await t.heard(CUT);
 });
 await check("with reduced motion: an early release keeps it, a click and a full pull cut once", { ...DESK, reducedMotion: "reduce" }, async (t, page) => {
   await t.print("report", PRINTED);
@@ -201,6 +219,7 @@ if (chrome) await check("touch input: an interrupted pull springs back and leave
 await check("losing the window mid-pull keeps the receipt", DESK, async (t, page) => {
   await t.print("report", PRINTED);
   await t.mousePull(50);
+  assert.ok(await t.bent(), "it gives");
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await t.heard();
   assert.ok(!await t.bent(), "it springs back with the button still down");
@@ -234,6 +253,7 @@ if (chrome) await check("touch input: a swipe up from the scissors scrolls, and 
   const now = await page.evaluate(() => scrollY);
   assert.ok(now > scrolled + 20, `scrolled from ${scrolled} to ${now}`);
   await page.waitForFunction(() => { const was = window.lastY; window.lastY = scrollY; return was === scrollY; }, null, { polling: 200 });   // it glides on
+  await t.scissors("report").scrollIntoViewIfNeeded();
   await f.tap(...await t.middle());
   await t.heard(CUT);
 });

@@ -100,7 +100,9 @@ function cutPaper() {
     feedStubBack(ready);
   }, { once: true });
 }
-let pulled = false;   // the hand on the scissors has been pulling, so its click is not a press
+// The click that ends a pull is not a press. It comes at once or, from a finger, not at all, so
+// stop looking out for it: a screen reader's press may be a click with no pointerdown before it.
+let ignoreUntil = 0;
 // A key pressed while paper is still moving is remembered, not swallowed.
 let next: PaperKind | null = null;
 function ready() {
@@ -119,11 +121,13 @@ function pressPrintKey(kind: PaperKind) { sndClick(); act(kind); }
 $("print-report").onclick = () => pressPrintKey("report");
 $("print-detailed").onclick = () => pressPrintKey("detailed");
 $("print-settings").onclick = () => pressPrintKey("settings");
+// Enter held on the scissors goes on to the print key, which has the focus next: one press, one cut
+document.querySelector<HTMLElement>(".print-keys")!.addEventListener("keydown", (e) => { if (e.repeat && e.key === "Enter") e.preventDefault(); });
 // the printed ✂ CUT buttons on the papers themselves
 document.querySelectorAll<HTMLButtonElement>("[data-cut]").forEach(b => {
   b.onclick = (e) => {
     if (printBusy || !paperOut || !paperEl(paperOut).contains(b)) return;   // each cuts its own sheet
-    if (!(b === elPull && pulled && e.detail)) cutPaper();                  // detail 0: the keyboard
+    if (!(b === elPull && performance.now() < ignoreUntil && e.detail)) cutPaper();   // detail 0: the keyboard
   };
 });
 
@@ -134,7 +138,7 @@ const elPull = elPaperReport.querySelector(".p-end") as HTMLButtonElement;
 const SHAKY = 14;     // less than this is still a press, by a finger or an unsteady hand
 let grab: { id: number; x: number; y: number; at: number; moved: boolean; torn: boolean } | null = null;
 elPull.addEventListener("pointerdown", (e) => {
-  if (!grab) pulled = false;
+  if (!grab) ignoreUntil = 0;
   if (grab || printBusy || paperOut !== "report" || e.button) return;
   grab = { id: e.pointerId, x: e.clientX, y: e.clientY, at: tearAt(innerHeight - e.clientY), moved: false, torn: false };
   elPull.setPointerCapture(e.pointerId);
@@ -145,7 +149,8 @@ elPull.addEventListener("pointermove", (e) => {
   if (!grab.moved) {
     if (Math.hypot(dx, dy) < SHAKY) return;
     if (printBusy || paperOut !== "report") { grab = null; return; }   // it went while the hand rested on it
-    pulled = grab.moved = printBusy = true;   // a key pressed meanwhile waits, as when printing
+    grab.moved = printBusy = true;   // a key pressed meanwhile waits, as when printing
+    ignoreUntil = Infinity;
     sheet.classList.remove("spooling");
   }
   const { torn, stretch, lean } = tear(dx, dy, grab.at);
@@ -169,7 +174,10 @@ function letGo() {
   if (reducedMotion()) return ready();
   sheet.animate([{ transform: from || "none" }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.3,1.7,.5,1)" }).finished.finally(ready);
 }
-for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) elPull.addEventListener(type, (e) => { if (grab?.id === e.pointerId) letGo(); });
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) elPull.addEventListener(type, (e) => {
+  if (ignoreUntil) ignoreUntil = performance.now() + 400;
+  if (grab?.id === e.pointerId) letGo();
+});
 window.addEventListener("blur", letGo);
 
 // ── the DETAILED report: overview / one page per card / session log ──
